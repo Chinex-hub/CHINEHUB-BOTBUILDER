@@ -1,0 +1,546 @@
+import { useEffect, useState } from "react";
+import { Menu } from "lucide-react";
+import { BotBuilderView } from "./components/BotBuilderView";
+import { BotResultView } from "./components/BotResultView";
+import { HomeView } from "./components/HomeView";
+import { IdeaBuilderView } from "./components/IdeaBuilderView";
+import { ManualView } from "./components/ManualView";
+import { MyBotsView } from "./components/MyBotsView";
+import { Sidebar } from "./components/Sidebar";
+import { SupportView } from "./components/SupportView";
+import { DEFAULT_BOT_CONFIG, getIndicatorDef } from "./data/indicators";
+import type {
+  AppView,
+  BotConfig,
+  GeneratedBotResult,
+  IndicatorId,
+  PlatformTarget,
+  SavedBotRecord,
+  SignalRule,
+  StrategyType,
+  TimeFrame,
+} from "./types/bot";
+import { loadSavedBots, persistSavedBots, sanitizeFileName } from "./utils/storage";
+
+interface RawParsedSignal {
+  indicatorId: IndicatorId;
+  timeframe: TimeFrame;
+  rule: string;
+  parameters: string;
+}
+
+function mapParsedSignals(
+  list: RawParsedSignal[] | undefined,
+  kind: "entry" | "trend" | "exit"
+): SignalRule[] {
+  if (!Array.isArray(list)) return [];
+  return list.map((item, idx) => {
+    const def = getIndicatorDef(item.indicatorId);
+    return {
+      id: `${kind}-${Date.now()}-${idx}`,
+      indicatorId: def.id,
+      indicatorName: def.name,
+      timeframe: item.timeframe || "CURRENT",
+      rule: item.rule || def.entryRules[0],
+      parameters: item.parameters || def.defaultParams,
+    };
+  });
+}
+
+export default function App() {
+  const [activeView, setActiveView] = useState<AppView>("home");
+  const [activeManualId, setActiveManualId] = useState<string>("what-is");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [config, setConfig] = useState<BotConfig>(DEFAULT_BOT_CONFIG);
+  const [ideaText, setIdeaText] = useState("");
+  const [ideaBotName, setIdeaBotName] = useState("");
+  const [ideaPlatform, setIdeaPlatform] = useState<PlatformTarget>("both");
+
+  const [savedBots, setSavedBots] = useState<SavedBotRecord[]>(() => loadSavedBots());
+  const [activeBotId, setActiveBotId] = useState<string | null>(null);
+
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isParsing, setIsParsing] = useState(false);
+  const [isRefining, setIsRefining] = useState(false);
+  const [builderError, setBuilderError] = useState<string | null>(null);
+  const [ideaError, setIdeaError] = useState<string | null>(null);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    persistSavedBots(savedBots);
+  }, [savedBots]);
+
+  function showNotice(msg: string) {
+    setNotice(msg);
+    setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), 4000);
+  }
+
+  function handleNavigate(view: AppView, manualId?: string) {
+    setBuilderError(null);
+    setIdeaError(null);
+    setRefineError(null);
+    if (manualId) setActiveManualId(manualId);
+    setActiveView(view);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleUseStrategyPreset(strategy: StrategyType) {
+    setConfig((prev) => ({
+      ...prev,
+      strategyType: strategy,
+      maxOrders: strategy === "basic" ? 1 : Math.max(prev.maxOrders, 5),
+    }));
+    handleNavigate("builder");
+    showNotice("Strategy loaded into Step 1 of the Visual Builder.");
+  }
+
+  function saveGeneratedBot(
+    result: GeneratedBotResult,
+    sourceMode: "visual" | "idea",
+    platform: PlatformTarget,
+    strategyType: StrategyType,
+    snapshotConfig?: BotConfig,
+    promptText?: string
+  ) {
+    const now = new Date().toISOString();
+    const record: SavedBotRecord = {
+      id: `bot-${Date.now()}`,
+      name: sanitizeFileName(result.botName || snapshotConfig?.botName || ideaBotName),
+      platform,
+      strategyType,
+      sourceMode,
+      ideaPrompt: promptText,
+      config: snapshotConfig,
+      result: {
+        ...result,
+        botName: sanitizeFileName(result.botName || snapshotConfig?.botName || ideaBotName),
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    setSavedBots((prev) => [record, ...prev]);
+    setActiveBotId(record.id);
+    setActiveView("bot-result");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleGenerateFromBuilder() {
+    if (config.entrySignals.length === 0 && !config.customIdeaNotes.trim()) {
+      setBuilderError(
+        "Please add at least one Entry Signal in Step 3 or describe your logic in Extra Custom Idea Notes."
+      );
+      return;
+    }
+
+    setBuilderError(null);
+    setIsGenerating(true);
+    try {
+      const response = await fetch("/api/bots/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "visual",
+          platform: config.platform,
+          botName: config.botName,
+          config,
+          idea: config.customIdeaNotes,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "Failed to generate bot code.");
+      }
+      saveGeneratedBot(
+        data as GeneratedBotResult,
+        "visual",
+        config.platform,
+        config.strategyType,
+        config,
+        config.customIdeaNotes || undefined
+      );
+      showNotice("Bot generated and saved to My Bots.");
+    } catch (err) {
+      setBuilderError(err instanceof Error ? err.message : "Could not generate bot code.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function handleGenerateFromIdea() {
+    if (!ideaText.trim()) {
+      setIdeaError("Please describe your trading bot idea first.");
+      return;
+    }
+
+    setIdeaError(null);
+    setIsGenerating(true);
+    try {
+      const response = await fetch("/api/bots/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "idea",
+          platform: ideaPlatform,
+          botName: ideaBotName,
+          idea: ideaText,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "Failed to generate bot code from your idea.");
+      }
+      saveGeneratedBot(
+        data as GeneratedBotResult,
+        "idea",
+        ideaPlatform,
+        "basic",
+        undefined,
+        ideaText
+      );
+      showNotice("Bot generated from your idea and saved to My Bots.");
+    } catch (err) {
+      setIdeaError(err instanceof Error ? err.message : "Could not generate bot code.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  async function handleAutoFillBuilder() {
+    if (!ideaText.trim()) {
+      setIdeaError("Please describe your trading bot idea first.");
+      return;
+    }
+
+    setIdeaError(null);
+    setIsParsing(true);
+    try {
+      const response = await fetch("/api/bots/parse-idea", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea: ideaText }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "Could not parse your trading idea.");
+      }
+
+      const nextConfig: BotConfig = {
+        ...DEFAULT_BOT_CONFIG,
+        botName: sanitizeFileName(ideaBotName || data.suggestedName || "AI_Trading_Bot"),
+        symbolHint: data.symbolHint || "",
+        platform: data.platform || ideaPlatform,
+        strategyType: data.strategyType || "basic",
+        lotMode: data.lotMode || "risk-percent",
+        lotValue: Number(data.lotValue) || 1.0,
+        maxOrders: Math.max(1, Number(data.maxOrders) || 1),
+        stopLossType: data.stopLossType || "atr",
+        stopLossParam: data.stopLossParam || "",
+        stopLossValue: Number(data.stopLossValue) || 1.5,
+        takeProfitType: data.takeProfitType || "rr-ratio",
+        takeProfitParam: data.takeProfitParam || "",
+        takeProfitValue: Number(data.takeProfitValue) || 2.0,
+        trailingType: data.trailingType || "none",
+        trailingValue: Number(data.trailingValue) || 20,
+        authorizedOrders: data.authorizedOrders || "all",
+        closeOnTrendChange: Boolean(data.closeOnTrendChange),
+        tradingMode: data.tradingMode || "automatic",
+        startHour: data.startHour || "",
+        endHour: data.endHour || "",
+        startDay: data.startDay || "",
+        endDay: data.endDay || "",
+        entrySignals: mapParsedSignals(data.entrySignals, "entry"),
+        trendFilters: mapParsedSignals(data.trendFilters, "trend"),
+        exitSignals: mapParsedSignals(data.exitSignals, "exit"),
+        customIdeaNotes: ideaText.trim(),
+      };
+
+      setConfig(nextConfig);
+      setActiveView("builder");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      showNotice(
+        data.explanation || "Idea mapped into Steps 1–4. Review your rules and click Build the Bot."
+      );
+    } catch (err) {
+      setIdeaError(err instanceof Error ? err.message : "Could not map your idea.");
+    } finally {
+      setIsParsing(false);
+    }
+  }
+
+  async function handleRefineActiveBot(instruction: string) {
+    const activeBot = savedBots.find((b) => b.id === activeBotId);
+    if (!activeBot) return;
+
+    setRefineError(null);
+    setIsRefining(true);
+    try {
+      const response = await fetch("/api/bots/refine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          botName: activeBot.name,
+          platform: activeBot.platform,
+          mq5Code: activeBot.result.mq5Code,
+          mq4Code: activeBot.result.mq4Code,
+          instruction,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "Could not update bot code.");
+      }
+
+      const updated: SavedBotRecord = {
+        ...activeBot,
+        result: {
+          ...(data as GeneratedBotResult),
+          botName: activeBot.result.botName,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      setSavedBots((prev) => prev.map((item) => (item.id === activeBot.id ? updated : item)));
+      showNotice("Bot code updated with your changes.");
+    } catch (err) {
+      setRefineError(err instanceof Error ? err.message : "Failed to refine bot code.");
+    } finally {
+      setIsRefining(false);
+    }
+  }
+
+  function handleEditSavedBot(bot: SavedBotRecord) {
+    if (!bot.config) return;
+    setConfig(bot.config);
+    handleNavigate("builder");
+  }
+
+  function handleDeleteSavedBot(id: string) {
+    setSavedBots((prev) => prev.filter((item) => item.id !== id));
+    if (activeBotId === id) {
+      setActiveBotId(null);
+      if (activeView === "bot-result") {
+        setActiveView("my-bots");
+      }
+    }
+  }
+
+  const activeBot = savedBots.find((b) => b.id === activeBotId) ?? null;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F6F9]">
+      {/* Top Bar — Deep Plum Accent Matching Reference Screenshot */}
+      <header className="sticky top-0 z-30 h-16 bg-[#4A0D6B] text-white shadow-sm">
+        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+          {/* Zone 1: Brand wordmark + Mobile Menu Toggle */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden p-1.5 -ml-1.5 text-white/90 hover:text-white hover:bg-white/10 rounded-md"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("home")}
+              className="flex items-center gap-2.5 text-white whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
+            >
+              <svg
+                viewBox="0 0 28 28"
+                className="w-6 h-6 shrink-0"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle cx="14" cy="14" r="3.2" fill="#FFFFFF" />
+                <circle cx="6" cy="7" r="2.2" fill="#FFFFFF" />
+                <circle cx="22" cy="7" r="2.2" fill="#FFFFFF" />
+                <circle cx="6" cy="21" r="2.2" fill="#FFFFFF" />
+                <circle cx="22" cy="21" r="2.2" fill="#FFFFFF" />
+                <line x1="8" y1="8.5" x2="11.8" y2="12" stroke="#FFFFFF" strokeWidth="1.6" />
+                <line x1="20" y1="8.5" x2="16.2" y2="12" stroke="#FFFFFF" strokeWidth="1.6" />
+                <line x1="8" y1="19.5" x2="11.8" y2="16" stroke="#FFFFFF" strokeWidth="1.6" />
+                <line x1="20" y1="19.5" x2="16.2" y2="16" stroke="#FFFFFF" strokeWidth="1.6" />
+              </svg>
+              <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
+                CHINEXHUB
+              </span>
+            </button>
+          </div>
+
+          {/* Zone 2: Clean Single-Line Nav Links */}
+          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-white/90">
+            <button
+              type="button"
+              onClick={() => handleNavigate("home")}
+              className={`hover:text-white underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "home" ? "text-white underline" : ""
+              }`}
+            >
+              Home
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("builder")}
+              className={`hover:text-white underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "builder" ? "text-white underline" : ""
+              }`}
+            >
+              Indicator Builder
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("idea")}
+              className={`hover:text-white underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "idea" ? "text-white underline" : ""
+              }`}
+            >
+              AI Idea
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("my-bots")}
+              className={`hover:text-white underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "my-bots" || activeView === "bot-result"
+                  ? "text-white underline"
+                  : ""
+              }`}
+            >
+              My Bots
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNavigate("manual", "how-to-install")}
+              className={`hover:text-white underline-offset-4 hover:underline transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "manual" ? "text-white underline" : ""
+              }`}
+            >
+              Install Guide
+            </button>
+          </nav>
+
+          {/* Zone 3: Single Gold-Bordered Primary CTA matching reference header */}
+          <div className="shrink-0">
+            <button
+              type="button"
+              onClick={() => handleNavigate("builder")}
+              className="px-4 py-2 text-xs sm:text-sm font-semibold text-[#FACC15] border border-[#EAB308] hover:bg-[#EAB308] hover:text-[#2E0644] rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              Create New Bot
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Notice Banner */}
+      {notice && (
+        <div className="bg-[#45A852] text-white text-xs sm:text-sm font-medium px-4 py-2 text-center">
+          {notice}
+        </div>
+      )}
+
+      {/* Main Content Layout */}
+      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex items-start gap-6">
+        <Sidebar
+          activeView={activeView}
+          activeManualId={activeManualId}
+          savedBotsCount={savedBots.length}
+          mobileOpen={mobileMenuOpen}
+          onCloseMobile={() => setMobileMenuOpen(false)}
+          onNavigate={handleNavigate}
+        />
+
+        <main className="flex-1 min-w-0">
+          {activeView === "home" && <HomeView onNavigate={handleNavigate} />}
+
+          {activeView === "builder" && (
+            <BotBuilderView
+              config={config}
+              isGenerating={isGenerating}
+              error={builderError}
+              onChange={setConfig}
+              onReset={() => setConfig(DEFAULT_BOT_CONFIG)}
+              onGenerate={handleGenerateFromBuilder}
+              onSwitchToIdea={() => handleNavigate("idea")}
+            />
+          )}
+
+          {activeView === "idea" && (
+            <IdeaBuilderView
+              ideaText={ideaText}
+              botName={ideaBotName}
+              platform={ideaPlatform}
+              isGenerating={isGenerating}
+              isParsing={isParsing}
+              error={ideaError}
+              onIdeaChange={setIdeaText}
+              onBotNameChange={setIdeaBotName}
+              onPlatformChange={setIdeaPlatform}
+              onGenerateFromIdea={handleGenerateFromIdea}
+              onAutoFillBuilder={handleAutoFillBuilder}
+            />
+          )}
+
+          {activeView === "my-bots" && (
+            <MyBotsView
+              bots={savedBots}
+              onOpenBot={(bot) => {
+                setActiveBotId(bot.id);
+                handleNavigate("bot-result");
+              }}
+              onEditBot={handleEditSavedBot}
+              onDeleteBot={handleDeleteSavedBot}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeView === "bot-result" && activeBot && (
+            <BotResultView
+              bot={activeBot}
+              isRefining={isRefining}
+              refineError={refineError}
+              onRefine={handleRefineActiveBot}
+              onEditInBuilder={handleEditSavedBot}
+              onBackToList={() => handleNavigate("my-bots")}
+            />
+          )}
+
+          {activeView === "bot-result" && !activeBot && (
+            <MyBotsView
+              bots={savedBots}
+              onOpenBot={(bot) => {
+                setActiveBotId(bot.id);
+                handleNavigate("bot-result");
+              }}
+              onEditBot={handleEditSavedBot}
+              onDeleteBot={handleDeleteSavedBot}
+              onNavigate={handleNavigate}
+            />
+          )}
+
+          {activeView === "manual" && (
+            <ManualView
+              articleId={activeManualId}
+              onSelectArticle={(id) => {
+                setActiveManualId(id);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              onUseStrategyPreset={handleUseStrategyPreset}
+            />
+          )}
+
+          {activeView === "support" && <SupportView />}
+        </main>
+      </div>
+
+      {/* Quiet Footer */}
+      <footer className="border-t border-slate-200 bg-white mt-auto">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+          <span>CHINEXHUB · MetaTrader 5 (.mq5) & MetaTrader 4 (.mq4) Expert Advisor Builder</span>
+          <span>Always test generated bots in Strategy Tester and on a demo account before live trading.</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

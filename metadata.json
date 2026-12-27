@@ -1,0 +1,6 @@
+{
+  "name": "CHINEXHUB",
+  "description": "No-code AI trading bot builder for MetaTrader 5 and MetaTrader 4. Build Expert Advisors using technical indicators or plain-English trading ideas and download ready-to-compile .mq5, .mq4, and .set files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
