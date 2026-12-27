@@ -126,6 +126,19 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  async function readApiJson(response: Response) {
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      return response.json();
+    }
+    const text = (await response.text()).trim();
+    throw new Error(
+      text
+        ? `Server error (${response.status}): ${text.slice(0, 180)}`
+        : `Server returned an empty response (${response.status}).`
+    );
+  }
+
   async function handleGenerateFromBuilder() {
     if (config.entrySignals.length === 0 && !config.customIdeaNotes.trim()) {
       setBuilderError(
@@ -148,7 +161,7 @@ export default function App() {
           idea: config.customIdeaNotes,
         }),
       });
-      const data = await response.json();
+      const data = await readApiJson(response);
       if (!response.ok) {
         throw new Error(data?.error || "Failed to generate bot code.");
       }
@@ -187,7 +200,7 @@ export default function App() {
           idea: ideaText,
         }),
       });
-      const data = await response.json();
+      const data = await readApiJson(response);
       if (!response.ok) {
         throw new Error(data?.error || "Failed to generate bot code from your idea.");
       }
@@ -221,7 +234,7 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ idea: ideaText }),
       });
-      const data = await response.json();
+      const data = await readApiJson(response);
       if (!response.ok) {
         throw new Error(data?.error || "Could not parse your trading idea.");
       }
@@ -287,7 +300,7 @@ export default function App() {
           instruction,
         }),
       });
-      const data = await response.json();
+      const data = await readApiJson(response);
       if (!response.ok) {
         throw new Error(data?.error || "Could not update bot code.");
       }
