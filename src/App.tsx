@@ -132,6 +132,11 @@ export default function App() {
       return response.json();
     }
     const text = (await response.text()).trim();
+    if (response.status === 504 || /FUNCTION_INVOCATION_TIMEOUT/i.test(text)) {
+      throw new Error(
+        "The server timed out while generating your bot (504). Please try again—or select MT5 or MT4 individually for faster generation."
+      );
+    }
     throw new Error(
       text
         ? `Server error (${response.status}): ${text.slice(0, 180)}`

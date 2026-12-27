@@ -264,79 +264,73 @@ export interface GeneratedBotPayload {
   warnings: string[];
 }
 
-export async function generateBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
-  const { mode, config, idea, platform, botName } = body ?? {};
-  const ai = getGeminiClient();
+async function generateSinglePlatformBot(
+  ai: GoogleGenAI,
+  params: {
+    mode: unknown;
+    config: unknown;
+    idea: unknown;
+    platform: "mt5" | "mt4";
+    botName: unknown;
+  }
+): Promise<GeneratedBotPayload> {
+  const { mode, config, idea, platform, botName } = params;
 
-  const targetPlatform: "mt5" | "mt4" | "both" =
-    platform === "mt4" || platform === "both" ? platform : "mt5";
-
-  const systemInstruction = `You are a senior quantitative MQL5 and MQL4 Expert Advisor developer.
-Generate clean, well-structured, self-contained, compilable MetaTrader Expert Advisor source code that follows strict best practices:
-
-For MQL5 (.mq5):
+  const platformRules =
+    platform === "mt5"
+      ? `Generate MQL5 (.mq5) ONLY and set mq4Code to "".
 - Include #property copyright, #property version "1.00", #property description, and #include <Trade\\Trade.mqh>.
-- Instantiate CTrade trade; and configure trade.SetExpertMagicNumber(InpMagicNumber) and trade.SetDeviationInPoints(InpSlippage) inside OnInit().
+- Instantiate CTrade trade; configure trade.SetExpertMagicNumber(InpMagicNumber) and trade.SetDeviationInPoints(InpSlippage) inside OnInit().
 - Expose clean input parameters prefixed with Inp (lot size / risk %, magic number, max spread, SL/TP, trailing stop, indicator periods, trading hours/days, alerts).
-- Create indicator handles (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI) in OnInit(), validate against INVALID_HANDLE, release them with IndicatorRelease() in OnDeinit().
-- Use CopyBuffer() and check returned counts before accessing arrays. Use ArraySetAsSeries(..., true) where indexing bar 1 / bar 2.
-- Evaluate entry signals on closed bars (new bar detection via iTime(_Symbol, PERIOD_CURRENT, 0)) so the bot does not spam duplicate orders on every tick.
-- Properly compute pip factor (_Digits == 3 || _Digits == 5 ? 10 * _Point : _Point), normalize prices via NormalizeDouble(price, _Digits), normalize volume against SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_VOLUME_STEP.
-- Handle Risk % lot sizing safely using ACCOUNT_BALANCE, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE (with fallback guard against divide-by-zero).
-- Implement every requested strategy mechanism honestly (Grid spacing, Martingale multiplier capped by MaxOrders, Recovery Zone hedging levels, Break-Even, ATR/Fixed Trailing Stop, Trading Hours/Days filter, Close on Trend Change, Mobile Push via SendNotification, Email via SendMail, Sound via PlaySound).
-- Never use pseudocode, placeholders, or TODO comments. Write complete working code.
-- Check platform requirement: if platform is "mt5", set mq4Code to ""; if "mt4", set mq5Code to ""; if "both", generate BOTH complete files.
-
-For MQL4 (.mq4):
+- Create indicator handles (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI) in OnInit(), validate against INVALID_HANDLE, release with IndicatorRelease() in OnDeinit().
+- Use CopyBuffer() with count checks and ArraySetAsSeries(..., true) where indexing bar 1 / bar 2.
+- Evaluate entry signals on closed bars (new bar detection via iTime(_Symbol, PERIOD_CURRENT, 0)).
+- Compute pip factor (_Digits == 3 || _Digits == 5 ? 10 * _Point : _Point), normalize prices via NormalizeDouble(price, _Digits), normalize volume against SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_VOLUME_STEP.
+- Handle Risk % lot sizing safely using ACCOUNT_BALANCE, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE (guard divide-by-zero).`
+      : `Generate MQL4 (.mq4) ONLY and set mq5Code to "".
 - Include #property strict, #property copyright, #property version "1.00", #property description.
 - Use native MQL4 functions (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI, OrderSend, OrderSelect, OrderModify, OrderClose, OrderDelete, RefreshRates).
 - Filter all orders strictly by Symbol() and InpMagicNumber.
 - Loop backward (for int i = OrdersTotal() - 1; i >= 0; i--) when modifying or closing orders.
 - Always check return values of OrderSend/OrderModify/OrderClose and print helpful diagnostics on error.
-- Use the exact same input parameter logic, risk controls, new-bar detection, trading hours/days, and alerts.
+- Use clean input parameters, risk controls, new-bar detection, trading hours/days, and alerts.`;
 
-Return valid JSON matching the schema.`;
+  const systemInstruction = `You are a senior quantitative MQL5 and MQL4 Expert Advisor developer.
+Generate clean, self-contained, compilable MetaTrader Expert Advisor source code.
+Keep code concise and idiomatic (avoid excessive banner comments or verbose repetition) so it generates quickly while staying complete and working — never use pseudocode, placeholders, or TODO comments.
+
+${platformRules}
+- Implement every requested strategy mechanism honestly (Grid spacing, Martingale multiplier capped by MaxOrders, Recovery Zone hedging levels, Break-Even, ATR/Fixed Trailing Stop, Trading Hours/Days filter, Close on Trend Change, Push via SendNotification, Email via SendMail, Sound via PlaySound).
+- Return valid JSON matching the schema.`;
 
   const userPrompt =
     mode === "idea"
-      ? `Create a complete trading bot Expert Advisor from this trader's idea:
+      ? `Create a complete ${platform.toUpperCase()} Expert Advisor from this trader's idea:
 
 Bot Name Preference: ${botName || "Auto-generate a clean descriptive name"}
-Target Platform: ${targetPlatform.toUpperCase()} (${
-          targetPlatform === "both"
-            ? "Generate BOTH complete .mq5 and .mq4 files"
-            : targetPlatform === "mt5"
-              ? "Generate complete .mq5 only (set mq4Code to empty string)"
-              : "Generate complete .mq4 only (set mq5Code to empty string)"
-        })
+Target Platform: ${platform.toUpperCase()} (${platform === "mt5" ? "set mq4Code to empty string" : "set mq5Code to empty string"})
 
 Trader's Idea:
 ${String(idea || "").trim()}
 
-Design sensible professional defaults for anything the trader didn't specify (magic number, spread filter, slippage, safe risk %, new-bar execution, clean stop loss / take profit).`
-      : `Create a complete trading bot Expert Advisor strictly implementing this visual 4-step configuration:
+Design sensible professional defaults for anything unspecified (magic number, spread filter, slippage, safe risk %, new-bar execution, clean SL/TP).`
+      : `Create a complete ${platform.toUpperCase()} Expert Advisor strictly implementing this configuration:
 
-Target Platform: ${targetPlatform.toUpperCase()} (${
-          targetPlatform === "both"
-            ? "Generate BOTH complete .mq5 and .mq4 files"
-            : targetPlatform === "mt5"
-              ? "Generate complete .mq5 only (set mq4Code to empty string)"
-              : "Generate complete .mq4 only (set mq5Code to empty string)"
-        })
+Target Platform: ${platform.toUpperCase()} (${platform === "mt5" ? "set mq4Code to empty string" : "set mq5Code to empty string"})
 
 Configuration JSON:
 ${JSON.stringify(config, null, 2)}
 
-${idea && String(idea).trim() ? `Additional custom trading idea / nuance requested by the user:\n${String(idea).trim()}` : ""}
+${idea && String(idea).trim() ? `Additional custom notes:\n${String(idea).trim()}` : ""}
 
-Implement EVERY entry signal (combined with AND logic across multiple entry signals), trend filter, exit signal, stop loss mode, take profit mode, trailing stop mode, strategy type, trading mode (if manual, generate alerts & chart signals without sending orders), alerts, trading hours, and trading days accurately in the MQL code.`;
+Implement EVERY entry signal (AND logic), trend filter, exit signal, SL/TP, trailing stop, strategy type, trading mode (manual = alerts only, no orders), alerts, trading hours, and trading days accurately.`;
 
   const interaction = await ai.interactions.create({
     model: MODEL_NAME,
     system_instruction: systemInstruction,
     input: userPrompt,
     store: false,
-    generation_config: { thinking_level: "medium" },
+    generation_config: { thinking_level: "low" },
     response_format: {
       type: "text",
       mime_type: "application/json",
@@ -345,6 +339,34 @@ Implement EVERY entry signal (combined with AND logic across multiple entry sign
   });
 
   return parseJsonResponse<GeneratedBotPayload>(interaction.output_text);
+}
+
+export async function generateBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
+  const { mode, config, idea, platform, botName } = body ?? {};
+  const ai = getGeminiClient();
+
+  const targetPlatform: "mt5" | "mt4" | "both" =
+    platform === "mt4" || platform === "both" ? platform : "mt5";
+
+  if (targetPlatform === "both") {
+    // Generate MT5 and MT4 in parallel to cut wall-clock latency roughly in half.
+    const [mt5Result, mt4Result] = await Promise.all([
+      generateSinglePlatformBot(ai, { mode, config, idea, platform: "mt5", botName }),
+      generateSinglePlatformBot(ai, { mode, config, idea, platform: "mt4", botName }),
+    ]);
+
+    return {
+      botName: mt5Result.botName || mt4Result.botName,
+      strategySummary: mt5Result.strategySummary || mt4Result.strategySummary,
+      keyRules: mt5Result.keyRules.length > 0 ? mt5Result.keyRules : mt4Result.keyRules,
+      mq5Code: mt5Result.mq5Code,
+      mq4Code: mt4Result.mq4Code,
+      inputNotes: mt5Result.inputNotes.length > 0 ? mt5Result.inputNotes : mt4Result.inputNotes,
+      warnings: Array.from(new Set([...mt5Result.warnings, ...mt4Result.warnings])),
+    };
+  }
+
+  return generateSinglePlatformBot(ai, { mode, config, idea, platform: targetPlatform, botName });
 }
 
 export async function parseBotIdea(idea: string): Promise<Record<string, unknown>> {
@@ -357,7 +379,7 @@ Use only the allowed enum IDs. Write clear human-readable "rule" descriptions (e
 If the user mentions no platform, default to "both". If no stop loss is mentioned, pick a sensible default like ATR 1.5x or fixed pips. Provide a brief 1-2 sentence explanation of how you mapped the idea.`,
     input: `Trader idea:\n${idea.trim()}`,
     store: false,
-    generation_config: { thinking_level: "low" },
+    generation_config: { thinking_level: "minimal" },
     response_format: {
       type: "text",
       mime_type: "application/json",
@@ -368,29 +390,32 @@ If the user mentions no platform, default to "both". If no stop loss is mentione
   return parseJsonResponse<Record<string, unknown>>(interaction.output_text);
 }
 
-export async function refineBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
-  const { botName, platform, mq5Code, mq4Code, instruction } = body ?? {};
-  const ai = getGeminiClient();
-
+async function refineSinglePlatformBot(
+  ai: GoogleGenAI,
+  params: {
+    botName: unknown;
+    platform: "mt5" | "mt4";
+    code: string;
+    instruction: string;
+  }
+): Promise<GeneratedBotPayload> {
+  const { botName, platform, code, instruction } = params;
   const interaction = await ai.interactions.create({
     model: MODEL_NAME,
-    system_instruction: `You are a senior MQL5 and MQL4 engineer updating an existing Expert Advisor.
-Apply the requested modification cleanly while preserving all existing working logic, inputs, magic number filtering, normalization, and handle cleanup.
-Only populate mq5Code if existing mq5Code was provided (or platform is mt5/both). Only populate mq4Code if existing mq4Code was provided (or platform is mt4/both).
-Summarize the exact changes made in strategySummary and keyRules.`,
+    system_instruction: `You are a senior ${platform.toUpperCase()} engineer updating an existing Expert Advisor.
+Apply the requested modification cleanly while preserving existing working logic, inputs, magic number filtering, normalization, and handle cleanup.
+Populate ${platform === "mt5" ? "mq5Code" : "mq4Code"} with the complete updated source and set ${platform === "mt5" ? "mq4Code" : "mq5Code"} to "".
+Keep code concise and summarize the exact changes made in strategySummary and keyRules.`,
     input: `Bot Name: ${botName}
-Target Platform: ${platform}
+Target Platform: ${platform.toUpperCase()}
 
 Requested Change:
-${String(instruction || "").trim()}
+${instruction}
 
-Existing MQL5 Code:
-${mq5Code || "(none)"}
-
-Existing MQL4 Code:
-${mq4Code || "(none)"}`,
+Existing ${platform.toUpperCase()} Code:
+${code}`,
     store: false,
-    generation_config: { thinking_level: "medium" },
+    generation_config: { thinking_level: "low" },
     response_format: {
       type: "text",
       mime_type: "application/json",
@@ -399,6 +424,40 @@ ${mq4Code || "(none)"}`,
   });
 
   return parseJsonResponse<GeneratedBotPayload>(interaction.output_text);
+}
+
+export async function refineBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
+  const { botName, platform, mq5Code, mq4Code, instruction } = body ?? {};
+  const ai = getGeminiClient();
+  const cleanInstruction = String(instruction || "").trim();
+  const hasMq5 = typeof mq5Code === "string" && mq5Code.trim().length > 0;
+  const hasMq4 = typeof mq4Code === "string" && mq4Code.trim().length > 0;
+
+  if (hasMq5 && hasMq4) {
+    const [mt5Result, mt4Result] = await Promise.all([
+      refineSinglePlatformBot(ai, { botName, platform: "mt5", code: mq5Code, instruction: cleanInstruction }),
+      refineSinglePlatformBot(ai, { botName, platform: "mt4", code: mq4Code, instruction: cleanInstruction }),
+    ]);
+
+    return {
+      botName: mt5Result.botName || mt4Result.botName,
+      strategySummary: mt5Result.strategySummary || mt4Result.strategySummary,
+      keyRules: mt5Result.keyRules.length > 0 ? mt5Result.keyRules : mt4Result.keyRules,
+      mq5Code: mt5Result.mq5Code,
+      mq4Code: mt4Result.mq4Code,
+      inputNotes: mt5Result.inputNotes.length > 0 ? mt5Result.inputNotes : mt4Result.inputNotes,
+      warnings: Array.from(new Set([...mt5Result.warnings, ...mt4Result.warnings])),
+    };
+  }
+
+  const target: "mt5" | "mt4" = hasMq4 && !hasMq5 ? "mt4" : platform === "mt4" ? "mt4" : "mt5";
+  const existingCode = target === "mt5" ? (hasMq5 ? mq5Code : "(none)") : hasMq4 ? mq4Code : "(none)";
+  return refineSinglePlatformBot(ai, {
+    botName,
+    platform: target,
+    code: String(existingCode),
+    instruction: cleanInstruction,
+  });
 }
 
 export type ServerlessReq = {
