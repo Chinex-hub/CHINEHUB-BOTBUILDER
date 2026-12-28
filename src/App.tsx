@@ -61,6 +61,7 @@ export default function App() {
   const [activeBotId, setActiveBotId] = useState<string | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [generationStatus, setGenerationStatus] = useState<string>("");
   const [isParsing, setIsParsing] = useState(false);
   const [isRefining, setIsRefining] = useState(false);
   const [builderError, setBuilderError] = useState<string | null>(null);
@@ -144,6 +145,61 @@ export default function App() {
     );
   }
 
+  async function readBotGenerationStream(
+    response: Response,
+    onStatus: (msg: string) => void
+  ): Promise<GeneratedBotResult> {
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/x-ndjson") || !response.body) {
+      const data = await readApiJson(response);
+      if (!response.ok) {
+        throw new Error(data?.error || "Failed to generate bot code.");
+      }
+      return data as GeneratedBotResult;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalResult: GeneratedBotResult | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+      }
+      const lines = buffer.split("\n");
+      buffer = done ? "" : (lines.pop() ?? "");
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        let event: { type?: string; message?: string; error?: string; data?: GeneratedBotResult };
+        try {
+          event = JSON.parse(line);
+        } catch {
+          continue;
+        }
+        if (event.type === "status" || event.type === "progress") {
+          if (event.message) onStatus(event.message);
+        } else if (event.type === "error") {
+          throw new Error(event.error || "Failed to generate bot code.");
+        } else if (event.type === "result" && event.data) {
+          finalResult = event.data;
+        }
+      }
+
+      if (done) break;
+    }
+
+    if (!finalResult) {
+      throw new Error(
+        "The server closed the stream before finishing your bot. Please try again—or select MT5 or MT4 individually."
+      );
+    }
+    return finalResult;
+  }
+
   async function handleGenerateFromBuilder() {
     if (config.entrySignals.length === 0 && !config.customIdeaNotes.trim()) {
       setBuilderError(
@@ -153,12 +209,17 @@ export default function App() {
     }
 
     setBuilderError(null);
+    setGenerationStatus("Connecting to builder...");
     setIsGenerating(true);
     try {
       const response = await fetch("/api/bots/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson, application/json",
+        },
         body: JSON.stringify({
+          stream: true,
           mode: "visual",
           platform: config.platform,
           botName: config.botName,
@@ -166,12 +227,9 @@ export default function App() {
           idea: config.customIdeaNotes,
         }),
       });
-      const data = await readApiJson(response);
-      if (!response.ok) {
-        throw new Error(data?.error || "Failed to generate bot code.");
-      }
+      const result = await readBotGenerationStream(response, setGenerationStatus);
       saveGeneratedBot(
-        data as GeneratedBotResult,
+        result,
         "visual",
         config.platform,
         config.strategyType,
@@ -183,6 +241,7 @@ export default function App() {
       setBuilderError(err instanceof Error ? err.message : "Could not generate bot code.");
     } finally {
       setIsGenerating(false);
+      setGenerationStatus("");
     }
   }
 
@@ -193,24 +252,26 @@ export default function App() {
     }
 
     setIdeaError(null);
+    setGenerationStatus("Connecting to builder...");
     setIsGenerating(true);
     try {
       const response = await fetch("/api/bots/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/x-ndjson, application/json",
+        },
         body: JSON.stringify({
+          stream: true,
           mode: "idea",
           platform: ideaPlatform,
           botName: ideaBotName,
           idea: ideaText,
         }),
       });
-      const data = await readApiJson(response);
-      if (!response.ok) {
-        throw new Error(data?.error || "Failed to generate bot code from your idea.");
-      }
+      const result = await readBotGenerationStream(response, setGenerationStatus);
       saveGeneratedBot(
-        data as GeneratedBotResult,
+        result,
         "idea",
         ideaPlatform,
         "basic",
@@ -222,6 +283,7 @@ export default function App() {
       setIdeaError(err instanceof Error ? err.message : "Could not generate bot code.");
     } finally {
       setIsGenerating(false);
+      setGenerationStatus("");
     }
   }
 
@@ -476,6 +538,7 @@ export default function App() {
             <BotBuilderView
               config={config}
               isGenerating={isGenerating}
+              statusText={generationStatus}
               error={builderError}
               onChange={setConfig}
               onReset={() => setConfig(DEFAULT_BOT_CONFIG)}
@@ -490,6 +553,7 @@ export default function App() {
               botName={ideaBotName}
               platform={ideaPlatform}
               isGenerating={isGenerating}
+              statusText={generationStatus}
               isParsing={isParsing}
               error={ideaError}
               onIdeaChange={setIdeaText}

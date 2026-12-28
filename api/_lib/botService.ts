@@ -264,16 +264,19 @@ export interface GeneratedBotPayload {
   warnings: string[];
 }
 
-async function generateSinglePlatformBot(
-  ai: GoogleGenAI,
-  params: {
-    mode: unknown;
-    config: unknown;
-    idea: unknown;
-    platform: "mt5" | "mt4";
-    botName: unknown;
-  }
-): Promise<GeneratedBotPayload> {
+export type StreamEvent =
+  | { type: "status"; message: string }
+  | { type: "progress"; message: string; chars: number }
+  | { type: "result"; data: GeneratedBotPayload }
+  | { type: "error"; status: number; error: string };
+
+function buildPlatformPrompt(params: {
+  mode: unknown;
+  config: unknown;
+  idea: unknown;
+  platform: "mt5" | "mt4";
+  botName: unknown;
+}) {
   const { mode, config, idea, platform, botName } = params;
 
   const platformRules =
@@ -297,7 +300,7 @@ async function generateSinglePlatformBot(
 
   const systemInstruction = `You are a senior quantitative MQL5 and MQL4 Expert Advisor developer.
 Generate clean, self-contained, compilable MetaTrader Expert Advisor source code.
-Keep code concise and idiomatic (avoid excessive banner comments or verbose repetition) so it generates quickly while staying complete and working — never use pseudocode, placeholders, or TODO comments.
+Keep code compact and idiomatic (no banner comments or verbose repetition) so it generates fast while staying complete and working — never use pseudocode, placeholders, or TODO comments.
 
 ${platformRules}
 - Implement every requested strategy mechanism honestly (Grid spacing, Martingale multiplier capped by MaxOrders, Recovery Zone hedging levels, Break-Even, ATR/Fixed Trailing Stop, Trading Hours/Days filter, Close on Trend Change, Push via SendNotification, Email via SendMail, Sound via PlaySound).
@@ -325,12 +328,42 @@ ${idea && String(idea).trim() ? `Additional custom notes:\n${String(idea).trim()
 
 Implement EVERY entry signal (AND logic), trend filter, exit signal, SL/TP, trailing stop, strategy type, trading mode (manual = alerts only, no orders), alerts, trading hours, and trading days accurately.`;
 
+  return { systemInstruction, userPrompt };
+}
+
+function mergeDualResults(
+  mt5Result: GeneratedBotPayload,
+  mt4Result: GeneratedBotPayload
+): GeneratedBotPayload {
+  return {
+    botName: mt5Result.botName || mt4Result.botName,
+    strategySummary: mt5Result.strategySummary || mt4Result.strategySummary,
+    keyRules: mt5Result.keyRules.length > 0 ? mt5Result.keyRules : mt4Result.keyRules,
+    mq5Code: mt5Result.mq5Code,
+    mq4Code: mt4Result.mq4Code,
+    inputNotes: mt5Result.inputNotes.length > 0 ? mt5Result.inputNotes : mt4Result.inputNotes,
+    warnings: Array.from(new Set([...mt5Result.warnings, ...mt4Result.warnings])),
+  };
+}
+
+async function generateSinglePlatformBot(
+  ai: GoogleGenAI,
+  params: {
+    mode: unknown;
+    config: unknown;
+    idea: unknown;
+    platform: "mt5" | "mt4";
+    botName: unknown;
+  }
+): Promise<GeneratedBotPayload> {
+  const { systemInstruction, userPrompt } = buildPlatformPrompt(params);
+
   const interaction = await ai.interactions.create({
     model: MODEL_NAME,
     system_instruction: systemInstruction,
     input: userPrompt,
     store: false,
-    generation_config: { thinking_level: "low" },
+    generation_config: { thinking_level: "minimal" },
     response_format: {
       type: "text",
       mime_type: "application/json",
@@ -341,6 +374,50 @@ Implement EVERY entry signal (AND logic), trend filter, exit signal, SL/TP, trai
   return parseJsonResponse<GeneratedBotPayload>(interaction.output_text);
 }
 
+async function streamSinglePlatformBot(
+  ai: GoogleGenAI,
+  params: {
+    mode: unknown;
+    config: unknown;
+    idea: unknown;
+    platform: "mt5" | "mt4";
+    botName: unknown;
+  },
+  onChunk: (chars: number) => void
+): Promise<GeneratedBotPayload> {
+  const { systemInstruction, userPrompt } = buildPlatformPrompt(params);
+
+  const stream = await ai.interactions.create({
+    model: MODEL_NAME,
+    system_instruction: systemInstruction,
+    input: userPrompt,
+    store: false,
+    stream: true,
+    generation_config: { thinking_level: "minimal" },
+    response_format: {
+      type: "text",
+      mime_type: "application/json",
+      schema: generateBotSchema,
+    },
+  });
+
+  let fullText = "";
+  let lastReported = 0;
+
+  for await (const event of stream) {
+    if (event.event_type === "step.delta" && event.delta.type === "text" && event.delta.text) {
+      fullText += event.delta.text;
+      if (fullText.length - lastReported >= 350) {
+        lastReported = fullText.length;
+        onChunk(fullText.length);
+      }
+    }
+  }
+
+  onChunk(fullText.length);
+  return parseJsonResponse<GeneratedBotPayload>(fullText);
+}
+
 export async function generateBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
   const { mode, config, idea, platform, botName } = body ?? {};
   const ai = getGeminiClient();
@@ -349,24 +426,80 @@ export async function generateBotCode(body: Record<string, unknown>): Promise<Ge
     platform === "mt4" || platform === "both" ? platform : "mt5";
 
   if (targetPlatform === "both") {
-    // Generate MT5 and MT4 in parallel to cut wall-clock latency roughly in half.
     const [mt5Result, mt4Result] = await Promise.all([
       generateSinglePlatformBot(ai, { mode, config, idea, platform: "mt5", botName }),
       generateSinglePlatformBot(ai, { mode, config, idea, platform: "mt4", botName }),
     ]);
-
-    return {
-      botName: mt5Result.botName || mt4Result.botName,
-      strategySummary: mt5Result.strategySummary || mt4Result.strategySummary,
-      keyRules: mt5Result.keyRules.length > 0 ? mt5Result.keyRules : mt4Result.keyRules,
-      mq5Code: mt5Result.mq5Code,
-      mq4Code: mt4Result.mq4Code,
-      inputNotes: mt5Result.inputNotes.length > 0 ? mt5Result.inputNotes : mt4Result.inputNotes,
-      warnings: Array.from(new Set([...mt5Result.warnings, ...mt4Result.warnings])),
-    };
+    return mergeDualResults(mt5Result, mt4Result);
   }
 
   return generateSinglePlatformBot(ai, { mode, config, idea, platform: targetPlatform, botName });
+}
+
+export async function streamBotCode(
+  body: Record<string, unknown>,
+  onEvent: (event: StreamEvent) => void
+): Promise<GeneratedBotPayload> {
+  const { mode, config, idea, platform, botName } = body ?? {};
+  const ai = getGeminiClient();
+
+  const targetPlatform: "mt5" | "mt4" | "both" =
+    platform === "mt4" || platform === "both" ? platform : "mt5";
+
+  const fmtKb = (chars: number) => `${(chars / 1024).toFixed(1)} KB`;
+
+  if (targetPlatform === "both") {
+    let mt5Chars = 0;
+    let mt4Chars = 0;
+    let lastEmit = 0;
+    onEvent({ type: "status", message: "Starting MT5 & MT4 generation in parallel..." });
+
+    const report = () => {
+      const now = Date.now();
+      if (now - lastEmit < 450) return;
+      lastEmit = now;
+      const total = mt5Chars + mt4Chars;
+      onEvent({
+        type: "progress",
+        chars: total,
+        message: `Writing MT5 (${fmtKb(mt5Chars)}) & MT4 (${fmtKb(mt4Chars)})...`,
+      });
+    };
+
+    const [mt5Result, mt4Result] = await Promise.all([
+      streamSinglePlatformBot(ai, { mode, config, idea, platform: "mt5", botName }, (n) => {
+        mt5Chars = n;
+        report();
+      }),
+      streamSinglePlatformBot(ai, { mode, config, idea, platform: "mt4", botName }, (n) => {
+        mt4Chars = n;
+        report();
+      }),
+    ]);
+
+    return mergeDualResults(mt5Result, mt4Result);
+  }
+
+  onEvent({
+    type: "status",
+    message: `Starting ${targetPlatform.toUpperCase()} code generation...`,
+  });
+
+  let lastEmit = 0;
+  return streamSinglePlatformBot(
+    ai,
+    { mode, config, idea, platform: targetPlatform, botName },
+    (chars) => {
+      const now = Date.now();
+      if (now - lastEmit < 450) return;
+      lastEmit = now;
+      onEvent({
+        type: "progress",
+        chars,
+        message: `Writing ${targetPlatform.toUpperCase()} code... ${fmtKb(chars)}`,
+      });
+    }
+  );
 }
 
 export async function parseBotIdea(idea: string): Promise<Record<string, unknown>> {
@@ -415,7 +548,7 @@ ${instruction}
 Existing ${platform.toUpperCase()} Code:
 ${code}`,
     store: false,
-    generation_config: { thinking_level: "low" },
+    generation_config: { thinking_level: "minimal" },
     response_format: {
       type: "text",
       mime_type: "application/json",
@@ -439,15 +572,7 @@ export async function refineBotCode(body: Record<string, unknown>): Promise<Gene
       refineSinglePlatformBot(ai, { botName, platform: "mt4", code: mq4Code, instruction: cleanInstruction }),
     ]);
 
-    return {
-      botName: mt5Result.botName || mt4Result.botName,
-      strategySummary: mt5Result.strategySummary || mt4Result.strategySummary,
-      keyRules: mt5Result.keyRules.length > 0 ? mt5Result.keyRules : mt4Result.keyRules,
-      mq5Code: mt5Result.mq5Code,
-      mq4Code: mt4Result.mq4Code,
-      inputNotes: mt5Result.inputNotes.length > 0 ? mt5Result.inputNotes : mt4Result.inputNotes,
-      warnings: Array.from(new Set([...mt5Result.warnings, ...mt4Result.warnings])),
-    };
+    return mergeDualResults(mt5Result, mt4Result);
   }
 
   const target: "mt5" | "mt4" = hasMq4 && !hasMq5 ? "mt4" : platform === "mt4" ? "mt4" : "mt5";
@@ -463,11 +588,17 @@ export async function refineBotCode(body: Record<string, unknown>): Promise<Gene
 export type ServerlessReq = {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
 };
 
 export type ServerlessRes = {
+  statusCode?: number;
   status: (code: number) => ServerlessRes;
   json: (data: unknown) => void;
+  setHeader?: (name: string, value: string) => void;
+  flushHeaders?: () => void;
+  write?: (chunk: string) => boolean | void;
+  end?: (chunk?: string) => void;
 };
 
 export function parseRequestBody(raw: unknown): Record<string, unknown> {

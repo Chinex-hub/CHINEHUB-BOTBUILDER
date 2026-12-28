@@ -8,6 +8,7 @@ import {
   generateBotCode,
   parseBotIdea,
   refineBotCode,
+  streamBotCode,
 } from "./api/_lib/botService.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -41,8 +42,50 @@ async function startServer() {
 
   // Generate complete MT5 (.mq5) and/or MT4 (.mq4) Expert Advisor code
   app.post("/api/bots/generate", async (req, res) => {
+    const body = req.body ?? {};
+    const acceptStr = req.headers.accept || "";
+    const wantsStream = Boolean(body.stream) || acceptStr.includes("application/x-ndjson");
+
+    if (wantsStream) {
+      res.status(200);
+      res.setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      res.flushHeaders();
+
+      const send = (payload: unknown) => {
+        res.write(`${JSON.stringify(payload)}\n`);
+      };
+
+      const startedAt = Date.now();
+      let lastProgressAt = startedAt;
+      const heartbeat = setInterval(() => {
+        if (Date.now() - lastProgressAt >= 4000) {
+          const secs = Math.floor((Date.now() - startedAt) / 1000);
+          send({ type: "status", message: `Generating your bot... (${secs}s)` });
+        }
+      }, 4000);
+
+      try {
+        const result = await streamBotCode(body, (ev) => {
+          if (ev.type === "progress") lastProgressAt = Date.now();
+          send(ev);
+        });
+        send({ type: "result", data: result });
+      } catch (err) {
+        console.error("[/api/bots/generate stream]", err);
+        const { status, message } = extractApiError(err);
+        send({ type: "error", status, error: message });
+      } finally {
+        clearInterval(heartbeat);
+        res.end();
+      }
+      return;
+    }
+
     try {
-      const result = await generateBotCode(req.body ?? {});
+      const result = await generateBotCode(body);
       res.json(result);
     } catch (err) {
       console.error("[/api/bots/generate]", err);

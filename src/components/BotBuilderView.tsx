@@ -18,6 +18,7 @@ import { SignalModal } from "./SignalModal";
 interface BotBuilderViewProps {
   config: BotConfig;
   isGenerating: boolean;
+  statusText?: string;
   error: string | null;
   onChange: (next: BotConfig) => void;
   onReset: () => void;
@@ -45,6 +46,7 @@ const MULTIPLIER_STRATEGIES: StrategyType[] = [
 export function BotBuilderView({
   config,
   isGenerating,
+  statusText,
   error,
   onChange,
   onReset,
@@ -924,7 +926,9 @@ export function BotBuilderView({
           {isGenerating ? (
             <>
               <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-              <span>Building Your Bot...</span>
+              <span className="truncate max-w-[260px] sm:max-w-none">
+                {statusText || "Building Your Bot..."}
+              </span>
             </>
           ) : (
             <>

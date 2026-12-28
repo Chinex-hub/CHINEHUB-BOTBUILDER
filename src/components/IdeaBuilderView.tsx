@@ -7,6 +7,7 @@ interface IdeaBuilderViewProps {
   botName: string;
   platform: PlatformTarget;
   isGenerating: boolean;
+  statusText?: string;
   isParsing: boolean;
   error: string | null;
   onIdeaChange: (val: string) => void;
@@ -21,6 +22,7 @@ export function IdeaBuilderView({
   botName,
   platform,
   isGenerating,
+  statusText,
   isParsing,
   error,
   onIdeaChange,
@@ -161,7 +163,9 @@ export function IdeaBuilderView({
             {isGenerating ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                <span>Generating EA Code...</span>
+                <span className="truncate max-w-[260px] sm:max-w-none">
+                  {statusText || "Generating EA Code..."}
+                </span>
               </>
             ) : (
               <>
