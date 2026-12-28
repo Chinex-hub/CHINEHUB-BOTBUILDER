@@ -109,7 +109,7 @@ export function BotBuilderView({
             source files.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onSwitchToIdea}
@@ -130,7 +130,7 @@ export function BotBuilderView({
       </div>
 
       {/* Step 1: Platform & Money Management */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7">
         <h2 className="font-display text-lg font-medium text-[#2572B8] mb-5">
           Step 1: Platform & Money Management
         </h2>
@@ -250,7 +250,7 @@ export function BotBuilderView({
                 text="Max Orders limits simultaneous trades. Max Spread prevents entries during news spikes. Magic Number isolates this bot's orders from other EAs."
               />
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               <div>
                 <span className="block text-[11px] font-medium text-slate-500 mb-1">
                   Max Orders
@@ -300,7 +300,7 @@ export function BotBuilderView({
               <div className="flex items-center gap-1.5 sm:justify-end">
                 <label className="text-sm font-semibold text-slate-800">Grid / Sizing</label>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {showGridStep && (
                   <div>
                     <span className="block text-[11px] font-medium text-slate-500 mb-1">
@@ -341,7 +341,7 @@ export function BotBuilderView({
       </section>
 
       {/* Step 2: Trade Management (Mirrors Screenshot 22) */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7">
         <h2 className="font-display text-lg font-medium text-[#2572B8] mb-5">
           Step 2: Trade Management
         </h2>
@@ -381,7 +381,7 @@ export function BotBuilderView({
                     });
                   }
                 }}
-                className="flex-1 min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
+                className="w-full sm:flex-1 sm:min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
               >
                 <option value="atr">Calculated From ATR Indicator</option>
                 <option value="fixed-pips">Fixed Distance (Pips)</option>
@@ -401,7 +401,7 @@ export function BotBuilderView({
                     aria-label="Stop Loss value"
                     className="w-24 h-10 px-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
                   />
-                  <span className="text-xs text-slate-500 whitespace-nowrap w-20 shrink-0">
+                  <span className="text-xs text-slate-500 whitespace-nowrap sm:w-20 shrink-0">
                     {config.stopLossType === "atr"
                       ? "× ATR"
                       : config.stopLossType === "fixed-pips"
@@ -448,7 +448,7 @@ export function BotBuilderView({
                     update("takeProfitType", val);
                   }
                 }}
-                className="flex-1 min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
+                className="w-full sm:flex-1 sm:min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
               >
                 <option value="rr-ratio">Risk/Reward Ratio (SL × Coef.)</option>
                 <option value="fixed-pips">Fixed Distance (Pips)</option>
@@ -468,7 +468,7 @@ export function BotBuilderView({
                     aria-label="Take Profit value"
                     className="w-24 h-10 px-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
                   />
-                  <span className="text-xs text-slate-500 whitespace-nowrap w-20 shrink-0">
+                  <span className="text-xs text-slate-500 whitespace-nowrap sm:w-20 shrink-0">
                     {config.takeProfitType === "rr-ratio"
                       ? "× SL"
                       : config.takeProfitType === "atr"
@@ -496,7 +496,7 @@ export function BotBuilderView({
                 id="trailing-type"
                 value={config.trailingType}
                 onChange={(e) => update("trailingType", e.target.value as TrailingType)}
-                className="flex-1 min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
+                className="w-full sm:flex-1 sm:min-w-[200px] h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
               >
                 <option value="none">None (Disabled)</option>
                 <option value="fixed-pips">Fixed Trailing Stop (Pips)</option>
@@ -516,7 +516,7 @@ export function BotBuilderView({
                     aria-label="Trailing Stop value"
                     className="w-24 h-10 px-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
                   />
-                  <span className="text-xs text-slate-500 whitespace-nowrap w-20 shrink-0">
+                  <span className="text-xs text-slate-500 whitespace-nowrap sm:w-20 shrink-0">
                     {config.trailingType === "atr" ? "× ATR" : "pips"}
                   </span>
                 </>
@@ -527,13 +527,13 @@ export function BotBuilderView({
       </section>
 
       {/* Step 3: Entry & Exit Rules (Mirrors Screenshot 23) */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7 space-y-6">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7 space-y-6">
         <h2 className="font-display text-lg font-medium text-[#2572B8]">
           Step 3: Entry & Exit Rules
         </h2>
 
         {/* Entry Rules Panel */}
-        <fieldset className="border border-slate-300/90 rounded-md px-4 sm:px-6 pb-6 pt-3 space-y-6">
+        <fieldset className="border border-slate-300/90 rounded-md px-3 sm:px-6 pb-5 sm:pb-6 pt-3 space-y-6 min-w-0">
           <legend className="px-2 text-sm font-semibold text-amber-700">Entry Rules</legend>
 
           {/* Entry Signals */}
@@ -548,7 +548,7 @@ export function BotBuilderView({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-5">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
               <div className="flex items-center gap-1.5">
                 <span className="text-sm font-semibold text-slate-800">Authorized Order Types</span>
                 <HelpTooltip
@@ -556,7 +556,7 @@ export function BotBuilderView({
                   text="Restrict the bot to Buy-only, Sell-only, or allow both directions."
                 />
               </div>
-              <div className="flex items-center gap-5">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-5">
                 {(
                   [
                     { id: "all", label: "All" },
@@ -613,7 +613,7 @@ export function BotBuilderView({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-5">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
               <div className="flex items-center gap-1.5">
                 <span className="text-sm font-semibold text-slate-800">
                   Close Orders on Trend Change
@@ -623,7 +623,7 @@ export function BotBuilderView({
                   text="If Yes, open Buy trades close automatically if the Trend Filter flips bearish (and vice versa)."
                 />
               </div>
-              <div className="flex items-center gap-5">
+              <div className="flex flex-wrap items-center gap-4 sm:gap-5">
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                   <input
                     type="radio"
@@ -667,7 +667,7 @@ export function BotBuilderView({
         </fieldset>
 
         {/* Exit Rules Panel */}
-        <fieldset className="border border-slate-300/90 rounded-md px-4 sm:px-6 pb-6 pt-3 space-y-4">
+        <fieldset className="border border-slate-300/90 rounded-md px-3 sm:px-6 pb-5 sm:pb-6 pt-3 space-y-4 min-w-0">
           <legend className="px-2 text-sm font-semibold text-amber-700">
             Exit Rules (Optional)
           </legend>
@@ -720,7 +720,7 @@ export function BotBuilderView({
       </section>
 
       {/* Step 4: Other Settings (Mirrors Screenshot 24) */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7">
         <h2 className="font-display text-lg font-medium text-[#2572B8] mb-5">
           Step 4: Other Settings
         </h2>
@@ -735,7 +735,7 @@ export function BotBuilderView({
                 text="AUTOMATIC executes Buy/Sell orders directly in MetaTrader. MANUAL triggers alerts only so you can decide whether to place each trade."
               />
             </div>
-            <div className="flex items-center gap-6">
+            <div className="flex flex-wrap items-center gap-4 sm:gap-6">
               <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input
                   type="radio"
@@ -760,7 +760,7 @@ export function BotBuilderView({
           </div>
 
           {/* Alerts */}
-          <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] items-center gap-2 sm:gap-4">
+          <div className="flex items-center justify-between sm:grid sm:grid-cols-[190px_1fr] sm:items-center gap-2 sm:gap-4">
             <label htmlFor="mobile-alert" className="text-sm font-semibold text-slate-800 sm:text-right">
               Mobile Alert
             </label>
@@ -773,7 +773,7 @@ export function BotBuilderView({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] items-center gap-2 sm:gap-4">
+          <div className="flex items-center justify-between sm:grid sm:grid-cols-[190px_1fr] sm:items-center gap-2 sm:gap-4">
             <label htmlFor="email-alert" className="text-sm font-semibold text-slate-800 sm:text-right">
               Email Alert
             </label>
@@ -786,7 +786,7 @@ export function BotBuilderView({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] items-center gap-2 sm:gap-4">
+          <div className="flex items-center justify-between sm:grid sm:grid-cols-[190px_1fr] sm:items-center gap-2 sm:gap-4">
             <label htmlFor="sound-alert" className="text-sm font-semibold text-slate-800 sm:text-right">
               Sound Alert
             </label>
@@ -817,18 +817,18 @@ export function BotBuilderView({
                 placeholder="07:00"
                 value={config.startHour}
                 onChange={(e) => update("startHour", e.target.value)}
-                className="w-28 h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                className="flex-1 min-w-[90px] sm:flex-none sm:w-28 h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
               />
-              <span className="text-xs font-bold text-slate-700">TO</span>
+              <span className="text-xs font-bold text-slate-700 shrink-0">TO</span>
               <input
                 type="text"
                 placeholder="20:00"
                 aria-label="Trading end hour"
                 value={config.endHour}
                 onChange={(e) => update("endHour", e.target.value)}
-                className="w-28 h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                className="flex-1 min-w-[90px] sm:flex-none sm:w-28 h-10 px-3 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
               />
-              <span className="text-xs text-slate-500">Optional (blank = 24h)</span>
+              <span className="text-xs text-slate-500 w-full sm:w-auto">Optional (blank = 24h)</span>
             </div>
           </div>
 
@@ -848,7 +848,7 @@ export function BotBuilderView({
                 id="start-day"
                 value={config.startDay}
                 onChange={(e) => update("startDay", e.target.value)}
-                className="w-32 h-10 px-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                className="flex-1 min-w-[100px] sm:flex-none sm:w-32 h-10 px-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
               >
                 {DAYS_OF_WEEK.map((d) => (
                   <option key={`start-${d || "any"}`} value={d}>
@@ -856,12 +856,12 @@ export function BotBuilderView({
                   </option>
                 ))}
               </select>
-              <span className="text-xs font-bold text-slate-700">TO</span>
+              <span className="text-xs font-bold text-slate-700 shrink-0">TO</span>
               <select
                 aria-label="Trading end day"
                 value={config.endDay}
                 onChange={(e) => update("endDay", e.target.value)}
-                className="w-32 h-10 px-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                className="flex-1 min-w-[100px] sm:flex-none sm:w-32 h-10 px-2.5 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
               >
                 {DAYS_OF_WEEK.map((d) => (
                   <option key={`end-${d || "any"}`} value={d}>
@@ -869,14 +869,14 @@ export function BotBuilderView({
                   </option>
                 ))}
               </select>
-              <span className="text-xs text-slate-500">Optional</span>
+              <span className="text-xs text-slate-500 w-full sm:w-auto">Optional</span>
             </div>
           </div>
         </div>
       </section>
 
       {/* Bot Name Card (Mirrors Screenshot 24) */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7">
         <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] items-center gap-3 sm:gap-4 max-w-2xl">
           <label htmlFor="bot-name" className="text-sm font-semibold text-slate-800 sm:text-right">
             Bot Name:
@@ -919,7 +919,7 @@ export function BotBuilderView({
           type="button"
           onClick={onGenerate}
           disabled={isGenerating}
-          className="inline-flex items-center justify-center gap-2.5 min-w-[230px] px-8 py-3.5 text-base font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-70 disabled:cursor-not-allowed rounded-md shadow-sm transition-colors whitespace-nowrap"
+          className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto sm:min-w-[230px] px-8 py-3.5 text-base font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-70 disabled:cursor-not-allowed rounded-md shadow-sm transition-colors whitespace-nowrap"
         >
           {isGenerating ? (
             <>
@@ -962,66 +962,123 @@ interface SignalTableProps {
 
 function SignalTable({ rows, ruleColumnLabel, emptyText, onEdit, onDelete }: SignalTableProps) {
   return (
-    <div className="overflow-x-auto border border-slate-200 rounded-md">
-      <table className="w-full text-left border-collapse min-w-[640px]">
-        <thead>
-          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700 tracking-wide">
-            <th className="py-2.5 px-3 w-10 text-center border-r border-slate-200">#</th>
-            <th className="py-2.5 px-3 w-48 border-r border-slate-200">Indicator</th>
-            <th className="py-2.5 px-3 w-28 border-r border-slate-200">Time Frame</th>
-            <th className="py-2.5 px-3 border-r border-slate-200">{ruleColumnLabel}</th>
-            <th className="py-2.5 px-3 border-r border-slate-200">Input Parameters</th>
-            <th className="py-2.5 px-3 w-20 text-center">Actions</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={6} className="py-4 px-4 text-center text-slate-500">
-                {emptyText}
-              </td>
-            </tr>
-          ) : (
-            rows.map((row, idx) => (
-              <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
-                <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500 border-r border-slate-200">
-                  {idx + 1}
-                </td>
-                <td className="py-2.5 px-3 font-semibold text-slate-900 border-r border-slate-200">
-                  {row.indicatorName}
-                </td>
-                <td className="py-2.5 px-3 font-mono text-slate-700 border-r border-slate-200">
-                  {row.timeframe}
-                </td>
-                <td className="py-2.5 px-3 text-slate-700 border-r border-slate-200">{row.rule}</td>
-                <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 border-r border-slate-200">
-                  {row.parameters}
-                </td>
-                <td className="py-2.5 px-3">
-                  <div className="flex items-center justify-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onEdit(row)}
-                      aria-label={`Edit ${row.indicatorName}`}
-                      className="p-1.5 text-slate-500 hover:text-[#2572B8] hover:bg-blue-50 rounded transition-colors"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDelete(row.id)}
-                      aria-label={`Delete ${row.indicatorName}`}
-                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+    <div className="border border-slate-200 rounded-md overflow-hidden">
+      {/* Mobile Card List — every detail and action visible with no horizontal scrolling */}
+      <div className="md:hidden divide-y divide-slate-200">
+        {rows.length === 0 ? (
+          <p className="py-4 px-3.5 text-center text-xs text-slate-500 leading-relaxed">
+            {emptyText}
+          </p>
+        ) : (
+          rows.map((row, idx) => (
+            <div key={row.id} className="p-3.5 space-y-2 bg-white">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      #{idx + 1}
+                    </span>
+                    <span className="text-xs font-semibold text-slate-900">
+                      {row.indicatorName}
+                    </span>
+                    <span className="text-[11px] font-mono text-[#2572B8] bg-blue-50 px-1.5 py-0.5 rounded">
+                      {row.timeframe}
+                    </span>
                   </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onEdit(row)}
+                    aria-label={`Edit ${row.indicatorName}`}
+                    className="p-1.5 text-slate-500 hover:text-[#2572B8] bg-slate-50 hover:bg-blue-50 rounded transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(row.id)}
+                    aria-label={`Delete ${row.indicatorName}`}
+                    className="p-1.5 text-slate-500 hover:text-red-600 bg-slate-50 hover:bg-red-50 rounded transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="text-xs text-slate-700 leading-relaxed">
+                <span className="font-semibold text-slate-500">{ruleColumnLabel}: </span>
+                {row.rule}
+              </div>
+              <div className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-100 rounded px-2.5 py-1.5 break-words">
+                {row.parameters}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table View */}
+      <div className="hidden md:block overflow-x-auto">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-700 tracking-wide">
+              <th className="py-2.5 px-3 w-10 text-center border-r border-slate-200">#</th>
+              <th className="py-2.5 px-3 w-48 border-r border-slate-200">Indicator</th>
+              <th className="py-2.5 px-3 w-28 border-r border-slate-200">Time Frame</th>
+              <th className="py-2.5 px-3 border-r border-slate-200">{ruleColumnLabel}</th>
+              <th className="py-2.5 px-3 border-r border-slate-200">Input Parameters</th>
+              <th className="py-2.5 px-3 w-20 text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200 text-xs text-slate-700">
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-4 px-4 text-center text-slate-500">
+                  {emptyText}
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              rows.map((row, idx) => (
+                <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500 border-r border-slate-200">
+                    {idx + 1}
+                  </td>
+                  <td className="py-2.5 px-3 font-semibold text-slate-900 border-r border-slate-200">
+                    {row.indicatorName}
+                  </td>
+                  <td className="py-2.5 px-3 font-mono text-slate-700 border-r border-slate-200">
+                    {row.timeframe}
+                  </td>
+                  <td className="py-2.5 px-3 text-slate-700 border-r border-slate-200">{row.rule}</td>
+                  <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600 border-r border-slate-200">
+                    {row.parameters}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="flex items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onEdit(row)}
+                        aria-label={`Edit ${row.indicatorName}`}
+                        className="p-1.5 text-slate-500 hover:text-[#2572B8] hover:bg-blue-50 rounded transition-colors"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDelete(row.id)}
+                        aria-label={`Delete ${row.indicatorName}`}
+                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

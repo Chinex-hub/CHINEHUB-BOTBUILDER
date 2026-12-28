@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { HelpCircle } from "lucide-react";
+import { HelpCircle, X } from "lucide-react";
 
 interface HelpTooltipProps {
   title: string;
@@ -34,14 +34,31 @@ export function HelpTooltip({ title, text, label }: HelpTooltipProps) {
         {label && <span className="text-xs font-semibold whitespace-nowrap">{label}</span>}
       </button>
       {open && (
-        <div
-          role="dialog"
-          aria-label={title}
-          className="absolute left-0 top-full mt-2 z-40 w-72 sm:w-80 bg-white border border-slate-200 rounded-lg shadow-lg p-3.5 text-left"
-        >
-          <p className="text-xs font-semibold text-slate-900 mb-1">{title}</p>
-          <p className="text-xs text-slate-600 leading-relaxed">{text}</p>
-        </div>
+        <>
+          <div
+            className="fixed inset-0 bg-slate-900/25 z-40 sm:hidden"
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            role="dialog"
+            aria-label={title}
+            className="fixed left-3 right-3 bottom-4 z-50 sm:bottom-auto sm:left-0 sm:right-auto sm:top-full sm:mt-2 sm:absolute sm:w-80 sm:z-40 bg-white border border-slate-200 rounded-lg shadow-xl sm:shadow-lg p-4 sm:p-3.5 text-left"
+          >
+            <div className="flex items-start justify-between gap-2 mb-1">
+              <p className="text-xs font-semibold text-slate-900">{title}</p>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close help"
+                className="sm:hidden p-0.5 -m-0.5 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">{text}</p>
+          </div>
+        </>
       )}
     </div>
   );

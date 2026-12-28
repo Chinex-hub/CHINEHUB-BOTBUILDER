@@ -28,7 +28,7 @@ export function ManualView({
         </h1>
       </div>
 
-      <article className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-8 space-y-6">
+      <article className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-8 space-y-5 sm:space-y-6">
         <p className="text-[15px] leading-relaxed text-slate-700 pb-4 border-b border-slate-100">
           {article.summary}
         </p>
@@ -60,28 +60,28 @@ export function ManualView({
           </section>
         ))}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-slate-100">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 pt-4 border-t border-slate-100">
           {article.presetStrategy ? (
             <button
               type="button"
               onClick={() => onUseStrategyPreset(article.presetStrategy!)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors"
             >
-              <Sliders className="w-4 h-4" />
+              <Sliders className="w-4 h-4 shrink-0" />
               <span>Use This Strategy in Builder</span>
             </button>
           ) : (
-            <div />
+            <div className="hidden sm:block" />
           )}
 
           {nextArticle && (
             <button
               type="button"
               onClick={() => onSelectArticle(nextArticle.id)}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#2572B8] hover:text-[#1E5F9B] whitespace-nowrap"
+              className="inline-flex items-center justify-end gap-1.5 text-sm font-medium text-[#2572B8] hover:text-[#1E5F9B] text-right min-w-0"
             >
-              <span>Next: {nextArticle.title}</span>
-              <ArrowRight className="w-4 h-4" />
+              <span className="break-words">Next: {nextArticle.title}</span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           )}
         </div>

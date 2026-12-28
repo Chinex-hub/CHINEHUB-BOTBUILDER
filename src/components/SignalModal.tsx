@@ -60,14 +60,14 @@ export function SignalModal({ kind, initial, onClose, onSave }: SignalModalProps
           : "Add Exit Signal";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-3 sm:p-4">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="signal-modal-title"
-        className="w-full max-w-xl bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
+        className="w-full max-w-xl max-h-[90dvh] flex flex-col bg-white rounded-xl border border-slate-200 shadow-xl overflow-hidden"
       >
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 shrink-0">
           <h3 id="signal-modal-title" className="text-base font-semibold text-slate-900">
             {heading}
           </h3>
@@ -81,7 +81,7 @@ export function SignalModal({ kind, initial, onClose, onSave }: SignalModalProps
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
               <label

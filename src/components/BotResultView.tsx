@@ -124,12 +124,12 @@ export function BotResultView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
           {bot.config && (
             <button
               type="button"
               onClick={() => onEditInBuilder(bot)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
             >
               <Sliders className="w-3.5 h-3.5 shrink-0" />
               <span>Edit Rules</span>
@@ -139,20 +139,20 @@ export function BotResultView({
             <button
               type="button"
               onClick={() => triggerTextDownload(`${safeName}.mq5`, bot.result.mq5Code)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Download .mq5 (MT5)</span>
+              <span>Download .mq5</span>
             </button>
           )}
           {hasMq4 && (
             <button
               type="button"
               onClick={() => triggerTextDownload(`${safeName}.mq4`, bot.result.mq4Code)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2572B8] hover:bg-[#1E5F9B] rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2572B8] hover:bg-[#1E5F9B] rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
             >
               <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Download .mq4 (MT4)</span>
+              <span>Download .mq4</span>
             </button>
           )}
           <button
@@ -171,16 +171,16 @@ export function BotResultView({
                 );
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Download .set Preset</span>
+            <span>Download .set</span>
           </button>
         </div>
       </div>
 
       {/* Summary & Rules */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 space-y-5">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-6 space-y-5">
         <div>
           <h2 className="text-sm font-semibold text-slate-900 mb-1.5">Strategy Summary</h2>
           <p className="text-sm text-slate-700 leading-relaxed">{bot.result.strategySummary}</p>
@@ -230,8 +230,8 @@ export function BotResultView({
 
       {/* Code Viewer Card */}
       <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 bg-slate-50">
-          <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-md">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-4 py-3 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center gap-1 bg-slate-200/70 p-1 rounded-md max-w-full overflow-x-auto">
             {hasMq5 && (
               <button
                 type="button"
@@ -282,7 +282,7 @@ export function BotResultView({
             </button>
           </div>
 
-          <div className="flex items-center gap-3 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-500">
             <span className="font-mono tabular-nums inline-flex items-center gap-1">
               <FileCode2 className="w-3.5 h-3.5" />
               {lineCount} lines
@@ -315,13 +315,13 @@ export function BotResultView({
           </div>
         </div>
 
-        <pre className="bg-[#0F172A] text-slate-100 p-5 text-[12.5px] leading-relaxed font-mono overflow-x-auto max-h-[540px] overflow-y-auto code-scrollbar">
+        <pre className="bg-[#0F172A] text-slate-100 p-3.5 sm:p-5 text-[11.5px] sm:text-[12.5px] leading-relaxed font-mono overflow-x-auto max-h-[540px] overflow-y-auto code-scrollbar">
           <code>{displayedCode}</code>
         </pre>
       </section>
 
       {/* Follow-Up AI Refinement */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-5 space-y-3">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-5 space-y-3">
         <div>
           <h2 className="text-sm font-semibold text-slate-900">Modify This Bot</h2>
           <p className="text-xs text-slate-600 mt-0.5">

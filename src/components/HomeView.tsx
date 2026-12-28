@@ -18,7 +18,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           Forex AI Trading Bot Builder — No Coding Required
         </h1>
 
-        <div className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-8 space-y-6">
+        <div className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-8 space-y-5 sm:space-y-6">
           <p className="text-[15px] leading-relaxed text-slate-700 max-w-3xl">
             CHINEXHUB lets you build custom automated trading bots for{" "}
             <strong className="font-semibold text-slate-900">MetaTrader 5 (MT5)</strong> and{" "}
@@ -31,11 +31,11 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           </p>
 
           {/* Primary Action Paths */}
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => onNavigate("builder")}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md transition-colors whitespace-nowrap"
             >
               <Sliders className="w-4 h-4 shrink-0" />
               <span>Create New Bot</span>
@@ -43,7 +43,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             <button
               type="button"
               onClick={() => onNavigate("idea")}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#4A0D6B] hover:bg-[#380754] rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#4A0D6B] hover:bg-[#380754] rounded-md transition-colors whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4 shrink-0" />
               <span>Build from an Idea</span>
@@ -51,7 +51,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
             <button
               type="button"
               onClick={() => onNavigate("manual", "how-to-install")}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-[#2572B8] hover:text-[#1E5F9B] hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-medium text-[#2572B8] hover:text-[#1E5F9B] hover:bg-slate-50 rounded-md transition-colors"
             >
               <span>How to install in MT5 / MT4</span>
               <ArrowRight className="w-4 h-4 shrink-0" />
@@ -59,7 +59,7 @@ export function HomeView({ onNavigate }: HomeViewProps) {
           </div>
 
           {/* Hero Visual Banner */}
-          <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-[16/9]">
+          <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 min-h-[210px] sm:min-h-0 sm:aspect-[16/9]">
             {!imgError ? (
               <img
                 src={HERO_IMAGE}
@@ -78,12 +78,12 @@ export function HomeView({ onNavigate }: HomeViewProps) {
                 </div>
               </div>
             )}
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/25 to-transparent flex items-end p-5 sm:p-7">
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent flex items-end p-4 sm:p-7">
               <div className="max-w-2xl">
-                <p className="text-xs font-medium text-amber-300 mb-1.5">
+                <p className="text-[11px] sm:text-xs font-medium text-amber-300 mb-1 sm:mb-1.5">
                   MetaTrader 5 (.mq5) · MetaTrader 4 (.mq4) · Preset Files (.set)
                 </p>
-                <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-snug">
+                <h2 className="font-display text-base sm:text-2xl font-bold text-white leading-snug">
                   Supports breakout, trend, reversal, grid, hedging, recovery zone, and martingale
                   strategies.
                 </h2>

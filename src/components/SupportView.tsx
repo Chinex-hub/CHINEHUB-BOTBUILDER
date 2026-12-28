@@ -75,7 +75,7 @@ export function SupportView() {
       </section>
 
       {/* Contact Form */}
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-6">
         <h2 className="font-display text-lg font-semibold text-slate-900 mb-4">Contact Us</h2>
 
         {submitted ? (
@@ -133,7 +133,7 @@ export function SupportView() {
             </div>
             <button
               type="submit"
-              className="px-5 py-2.5 text-sm font-semibold text-white bg-[#2572B8] hover:bg-[#1E5F9B] rounded-md transition-colors whitespace-nowrap"
+              className="w-full sm:w-auto px-5 py-2.5 text-sm font-semibold text-white bg-[#2572B8] hover:bg-[#1E5F9B] rounded-md transition-colors whitespace-nowrap"
             >
               Send Message
             </button>

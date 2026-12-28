@@ -349,14 +349,14 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F4F6F9]">
       {/* Top Bar — Deep Plum Accent Matching Reference Screenshot */}
       <header className="sticky top-0 z-30 h-16 bg-[#4A0D6B] text-white shadow-sm">
-        <div className="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+        <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Brand wordmark + Mobile Menu Toggle */}
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden p-1.5 -ml-1.5 text-white/90 hover:text-white hover:bg-white/10 rounded-md"
+              className="lg:hidden p-1.5 -ml-1 text-white/90 hover:text-white hover:bg-white/10 rounded-md shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -381,7 +381,7 @@ export default function App() {
                 <line x1="8" y1="19.5" x2="11.8" y2="16" stroke="#FFFFFF" strokeWidth="1.6" />
                 <line x1="20" y1="19.5" x2="16.2" y2="16" stroke="#FFFFFF" strokeWidth="1.6" />
               </svg>
-              <span className="font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight whitespace-nowrap shrink-0">
                 CHINEXHUB
               </span>
             </button>
@@ -443,7 +443,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleNavigate("builder")}
-              className="px-4 py-2 text-xs sm:text-sm font-semibold text-[#FACC15] border border-[#EAB308] hover:bg-[#EAB308] hover:text-[#2E0644] rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#FACC15] border border-[#EAB308] hover:bg-[#EAB308] hover:text-[#2E0644] rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               Create New Bot
             </button>
@@ -459,7 +459,7 @@ export default function App() {
       )}
 
       {/* Main Content Layout */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 flex items-start gap-6">
+      <div className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex items-start gap-6">
         <Sidebar
           activeView={activeView}
           activeManualId={activeManualId}
@@ -554,7 +554,7 @@ export default function App() {
 
       {/* Quiet Footer */}
       <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
           <span>CHINEXHUB · MetaTrader 5 (.mq5) & MetaTrader 4 (.mq4) Expert Advisor Builder</span>
           <span>Always test generated bots in Strategy Tester and on a demo account before live trading.</span>
         </div>

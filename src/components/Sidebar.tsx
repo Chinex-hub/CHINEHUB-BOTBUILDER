@@ -146,7 +146,7 @@ export function Sidebar({
         </button>
 
         {manualOpen && (
-          <div className="px-2 pb-3 pt-1 border-t border-slate-100 space-y-0.5 max-h-[420px] overflow-y-auto custom-scrollbar">
+          <div className="px-2 pb-3 pt-1 border-t border-slate-100 space-y-0.5 lg:max-h-[420px] lg:overflow-y-auto custom-scrollbar">
             {MANUAL_ARTICLES.map((article) => {
               const isActive = activeView === "manual" && activeManualId === article.id;
               return (
@@ -161,7 +161,7 @@ export function Sidebar({
                   }`}
                 >
                   <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                  <span className="truncate underline-offset-2 hover:underline">
+                  <span className="min-w-0 lg:truncate underline-offset-2 hover:underline">
                     {article.title}
                   </span>
                 </button>

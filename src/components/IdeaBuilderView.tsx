@@ -43,7 +43,7 @@ export function IdeaBuilderView({
         </p>
       </div>
 
-      <section className="bg-white border border-slate-200/90 rounded-lg p-6 sm:p-7 space-y-5">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7 space-y-5">
         {/* Idea Input */}
         <div>
           <label htmlFor="idea-prompt" className="block text-sm font-semibold text-slate-900 mb-2">
@@ -151,12 +151,12 @@ export function IdeaBuilderView({
         )}
 
         {/* Action Bar */}
-        <div className="flex flex-wrap items-center gap-3 pt-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-2">
           <button
             type="button"
             disabled={busy || !ideaText.trim()}
             onClick={onGenerateFromIdea}
-            className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-60 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-60 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap w-full sm:w-auto"
           >
             {isGenerating ? (
               <>
@@ -175,7 +175,7 @@ export function IdeaBuilderView({
             type="button"
             disabled={busy || !ideaText.trim()}
             onClick={onAutoFillBuilder}
-            className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#4A0D6B] bg-white border border-[#4A0D6B]/30 hover:bg-[#4A0D6B]/[0.04] disabled:opacity-60 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap"
+            className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#4A0D6B] bg-white border border-[#4A0D6B]/30 hover:bg-[#4A0D6B]/[0.04] disabled:opacity-60 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap w-full sm:w-auto"
           >
             {isParsing ? (
               <>
