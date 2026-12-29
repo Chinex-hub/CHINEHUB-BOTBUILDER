@@ -2,6 +2,8 @@ export type PlatformTarget = "mt5" | "mt4" | "both";
 
 export type StrategyType =
   | "basic"
+  | "scalping-m1"
+  | "trendline-micro-scalping"
   | "classic-grid"
   | "reverse-grid"
   | "hedged-grid"
@@ -10,6 +12,45 @@ export type StrategyType =
   | "range-hedging"
   | "classic-martingale"
   | "anti-martingale";
+
+export interface ScalpingStrategyConfig {
+  timeframe: "M1" | "M5";
+  emaFastPeriod: number;
+  emaSlowPeriod: number;
+  rsiPeriod: number;
+  rsiBuyMin: number;
+  rsiBuyMax: number;
+  rsiSellMin: number;
+  rsiSellMax: number;
+  atrPeriod: number;
+  minAtrPoints: number;
+  maxAtrPoints: number;
+  srLookbackBars: number;
+  srBufferPoints: number;
+  chopFilterEnabled: boolean;
+  requireCandleConfirmation: boolean;
+  minCandleBodyPercent: number;
+}
+
+export interface TrendlineScalpingConfig {
+  timeframe: "M1" | "M5";
+  htfConfirmation: "none" | "M5";
+  swingLookbackBars: number;
+  swingPivotStrength: number;
+  minTrendlineTouches: number;
+  maxRetestBars: number;
+  retestToleranceAtr: number;
+  requireFvgOrDemandSupply: boolean;
+  fvgMinGapPoints: number;
+  requireConfirmationCandle: boolean;
+  enableReversalDetection: boolean;
+  reversalLiquiditySweep: boolean;
+  reversalFalseBreakout: boolean;
+  reversalEngulfingPinBar: boolean;
+  reversalBosChoch: boolean;
+  reversalFvgConfirm: boolean;
+  reversalMinConfluence: number;
+}
 
 export type LotMode = "fixed" | "risk-percent" | "balance-ratio";
 
@@ -87,6 +128,9 @@ export interface BotConfig {
   endHour: string;
   startDay: string;
   endDay: string;
+  // Built-in Strategy Specific Configurations
+  scalpingConfig?: ScalpingStrategyConfig;
+  trendlineConfig?: TrendlineScalpingConfig;
 }
 
 export interface InputNote {
@@ -124,7 +168,8 @@ export type AppView =
   | "my-bots"
   | "bot-result"
   | "manual"
-  | "support";
+  | "support"
+  | "cloud";
 
 export interface ManualArticle {
   id: string;

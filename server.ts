@@ -10,6 +10,15 @@ import {
   refineBotCode,
   streamBotCode,
 } from "./api/_lib/botService.ts";
+import {
+  requireFirebaseAuth,
+  type ExpressLikeReq,
+} from "./api/_lib/firebaseAdmin.ts";
+import {
+  extractDbError,
+  getUserProfileByFirebaseUid,
+  syncUserProfile,
+} from "./api/_lib/neonDb.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -126,6 +135,72 @@ async function startServer() {
     } catch (err) {
       console.error("[/api/bots/refine]", err);
       const { status, message } = extractApiError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // Protected CHINEX CLOUD profile sync (derives user identity strictly from verified token)
+  app.post("/api/cloud/profile/sync", requireFirebaseAuth, async (req, res) => {
+    const authUser = (req as unknown as ExpressLikeReq).authUser;
+    if (!authUser || !authUser.email) {
+      res.status(400).json({ error: "Your account must include a valid email address." });
+      return;
+    }
+
+    const requestedDisplayName =
+      typeof req.body?.displayName === "string"
+        ? req.body.displayName.trim().slice(0, 80)
+        : null;
+
+    try {
+      const profile = await syncUserProfile({
+        firebaseUid: authUser.uid,
+        email: authUser.email,
+        emailVerified: authUser.emailVerified,
+        displayName: requestedDisplayName || authUser.displayName,
+      });
+
+      res.json({
+        profile,
+        auth: {
+          uid: authUser.uid,
+          email: authUser.email,
+          emailVerified: authUser.emailVerified,
+        },
+      });
+    } catch (err) {
+      const { status, message } = extractDbError(err);
+      res.status(status).json({ error: message });
+    }
+  });
+
+  // Protected CHINEX CLOUD current user profile lookup
+  app.get("/api/cloud/me", requireFirebaseAuth, async (req, res) => {
+    const authUser = (req as unknown as ExpressLikeReq).authUser;
+    if (!authUser) {
+      res.status(401).json({ error: "Authentication required." });
+      return;
+    }
+
+    try {
+      const profile = await getUserProfileByFirebaseUid(authUser.uid);
+      if (!profile) {
+        res.status(404).json({
+          error: "Profile not found. Sync your profile first using POST /api/cloud/profile/sync.",
+        });
+        return;
+      }
+
+      res.json({
+        profile,
+        auth: {
+          uid: authUser.uid,
+          email: authUser.email,
+          emailVerified: authUser.emailVerified,
+        },
+      });
+    } catch (err) {
+      const { status, message } = extractDbError(err);
       res.status(status).json({ error: message });
     }
   });

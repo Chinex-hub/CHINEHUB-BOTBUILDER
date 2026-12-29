@@ -3,38 +3,43 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  Cloud,
   HelpCircle,
   Home,
   Info,
   Settings,
   X,
 } from "lucide-react";
+import { CLOUD_SECTIONS } from "../features/cloud/cloudConstants";
 import { MANUAL_ARTICLES } from "../data/manual";
 import type { AppView } from "../types/bot";
 
 interface SidebarProps {
   activeView: AppView;
   activeManualId: string;
+  activeCloudSection?: string;
   savedBotsCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  onNavigate: (view: AppView, manualId?: string) => void;
+  onNavigate: (view: AppView, subId?: string) => void;
 }
 
 export function Sidebar({
   activeView,
   activeManualId,
+  activeCloudSection = "all",
   savedBotsCount,
   mobileOpen,
   onCloseMobile,
   onNavigate,
 }: SidebarProps) {
   const [builderOpen, setBuilderOpen] = useState(true);
+  const [cloudOpen, setCloudOpen] = useState(true);
   const [manualOpen, setManualOpen] = useState(true);
   const [supportOpen, setSupportOpen] = useState(true);
 
-  function go(view: AppView, manualId?: string) {
-    onNavigate(view, manualId);
+  function go(view: AppView, subId?: string) {
+    onNavigate(view, subId);
     onCloseMobile();
   }
 
@@ -123,6 +128,64 @@ export function Sidebar({
                 </span>
               )}
             </button>
+          </div>
+        )}
+      </div>
+
+      {/* CHINEX CLOUD Section */}
+      <div className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setCloudOpen((v) => !v)}
+          className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
+        >
+          <span className="flex items-center gap-2.5">
+            <Cloud className="w-4 h-4 text-slate-500 shrink-0" />
+            <span className="whitespace-nowrap">CHINEX CLOUD</span>
+          </span>
+          {cloudOpen ? (
+            <ChevronUp className="w-4 h-4 text-slate-400" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400" />
+          )}
+        </button>
+
+        {cloudOpen && (
+          <div className="px-2 pb-3 pt-1 border-t border-slate-100 space-y-0.5">
+            <button
+              type="button"
+              onClick={() => go("cloud", "all")}
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-[13px] rounded-md text-left transition-colors ${
+                activeView === "cloud" && activeCloudSection === "all"
+                  ? "text-[#4A0D6B] font-semibold bg-[#4A0D6B]/[0.06]"
+                  : "text-[#2572B8] font-medium hover:bg-slate-50"
+              }`}
+            >
+              <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+              <span className="underline-offset-2 hover:underline whitespace-nowrap">
+                Cloud Dashboard
+              </span>
+            </button>
+            {CLOUD_SECTIONS.map((sec) => {
+              const isActive = activeView === "cloud" && activeCloudSection === sec.id;
+              return (
+                <button
+                  key={sec.id}
+                  type="button"
+                  onClick={() => go("cloud", sec.id)}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-[13px] rounded-md text-left transition-colors ${
+                    isActive
+                      ? "text-[#4A0D6B] font-semibold bg-[#4A0D6B]/[0.06]"
+                      : "text-[#2572B8] font-medium hover:bg-slate-50"
+                  }`}
+                >
+                  <ChevronRight className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  <span className="min-w-0 lg:truncate underline-offset-2 hover:underline">
+                    {sec.shortLabel}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         )}
       </div>

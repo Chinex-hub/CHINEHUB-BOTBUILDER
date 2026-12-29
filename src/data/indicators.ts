@@ -1,4 +1,12 @@
-import type { BotConfig, IndicatorId, SignalRule, StrategyType, TimeFrame } from "../types/bot";
+import type {
+  BotConfig,
+  IndicatorId,
+  ScalpingStrategyConfig,
+  SignalRule,
+  StrategyType,
+  TimeFrame,
+  TrendlineScalpingConfig,
+} from "../types/bot";
 
 export interface IndicatorDefinition {
   id: IndicatorId;
@@ -42,6 +50,18 @@ export const STRATEGY_OPTIONS: Array<{
     id: "basic",
     label: "Basic Strategy",
     summary: "Single-entry trades opened directly from your indicator signals with clean SL/TP.",
+  },
+  {
+    id: "scalping-m1",
+    label: "Scalping (M1)",
+    summary:
+      "EMA 20/50 directional context, RSI 14 momentum confirmation, ATR 14 volatility & SL, support/resistance checks, chop/spread filtering, and completed candlestick confirmation.",
+  },
+  {
+    id: "trendline-micro-scalping",
+    label: "Trendline Breakout & Retest (M1)",
+    summary:
+      "Swing-based trendline breakout, completed close, retest with FVG/demand-supply confirmation, and multi-factor reversal detection (liquidity sweeps, false breakouts, BOS/CHOCH, engulfing/pin bars).",
   },
   {
     id: "classic-grid",
@@ -321,6 +341,45 @@ export function createSignalRule(
   };
 }
 
+export const DEFAULT_SCALPING_CONFIG: ScalpingStrategyConfig = {
+  timeframe: "M1",
+  emaFastPeriod: 20,
+  emaSlowPeriod: 50,
+  rsiPeriod: 14,
+  rsiBuyMin: 52,
+  rsiBuyMax: 72,
+  rsiSellMin: 28,
+  rsiSellMax: 48,
+  atrPeriod: 14,
+  minAtrPoints: 15,
+  maxAtrPoints: 300,
+  srLookbackBars: 40,
+  srBufferPoints: 20,
+  chopFilterEnabled: true,
+  requireCandleConfirmation: true,
+  minCandleBodyPercent: 45,
+};
+
+export const DEFAULT_TRENDLINE_CONFIG: TrendlineScalpingConfig = {
+  timeframe: "M1",
+  htfConfirmation: "M5",
+  swingLookbackBars: 80,
+  swingPivotStrength: 3,
+  minTrendlineTouches: 2,
+  maxRetestBars: 15,
+  retestToleranceAtr: 0.35,
+  requireFvgOrDemandSupply: true,
+  fvgMinGapPoints: 10,
+  requireConfirmationCandle: true,
+  enableReversalDetection: true,
+  reversalLiquiditySweep: true,
+  reversalFalseBreakout: true,
+  reversalEngulfingPinBar: true,
+  reversalBosChoch: true,
+  reversalFvgConfirm: true,
+  reversalMinConfluence: 2,
+};
+
 export const DEFAULT_BOT_CONFIG: BotConfig = {
   botName: "EMA_RSI_TrendBot",
   symbolHint: "EURUSD",
@@ -356,6 +415,8 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   endHour: "",
   startDay: "",
   endDay: "",
+  scalpingConfig: DEFAULT_SCALPING_CONFIG,
+  trendlineConfig: DEFAULT_TRENDLINE_CONFIG,
 };
 
 export const SAMPLE_IDEA_PROMPTS: Array<{

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Menu } from "lucide-react";
+import { Loader2, Menu } from "lucide-react";
 import { BotBuilderView } from "./components/BotBuilderView";
 import { BotResultView } from "./components/BotResultView";
 import { HomeView } from "./components/HomeView";
@@ -8,6 +8,9 @@ import { ManualView } from "./components/ManualView";
 import { MyBotsView } from "./components/MyBotsView";
 import { Sidebar } from "./components/Sidebar";
 import { SupportView } from "./components/SupportView";
+import { AuthProvider, useAuth } from "./features/cloud/AuthContext";
+import { CloudAuthView } from "./features/cloud/CloudAuthView";
+import { CloudDashboardView } from "./features/cloud/CloudDashboardView";
 import { DEFAULT_BOT_CONFIG, getIndicatorDef } from "./data/indicators";
 import type {
   AppView,
@@ -20,6 +23,7 @@ import type {
   StrategyType,
   TimeFrame,
 } from "./types/bot";
+import type { CloudSectionId } from "./types/cloud";
 import { loadSavedBots, persistSavedBots, sanitizeFileName } from "./utils/storage";
 
 interface RawParsedSignal {
@@ -47,9 +51,48 @@ function mapParsedSignals(
   });
 }
 
+interface CloudRouteGateProps {
+  savedBots: SavedBotRecord[];
+  activeSection: "all" | CloudSectionId;
+  onChangeSection: (section: "all" | CloudSectionId) => void;
+  onNavigateApp: (view: AppView) => void;
+}
+
+function CloudRouteGate({
+  savedBots,
+  activeSection,
+  onChangeSection,
+  onNavigateApp,
+}: CloudRouteGateProps) {
+  const { user, authReady } = useAuth();
+
+  if (!authReady) {
+    return (
+      <div className="bg-white border border-slate-200/90 rounded-lg p-8 flex items-center justify-center gap-3 text-sm text-slate-600 max-w-[540px]">
+        <Loader2 className="w-5 h-5 animate-spin text-[#4A0D6B]" />
+        <span>Checking your CHINEX CLOUD session...</span>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <CloudAuthView onNavigateApp={onNavigateApp} />;
+  }
+
+  return (
+    <CloudDashboardView
+      savedBots={savedBots}
+      activeSection={activeSection}
+      onChangeSection={onChangeSection}
+      onNavigateApp={onNavigateApp}
+    />
+  );
+}
+
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>("home");
   const [activeManualId, setActiveManualId] = useState<string>("what-is");
+  const [activeCloudSection, setActiveCloudSection] = useState<"all" | CloudSectionId>("all");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [config, setConfig] = useState<BotConfig>(DEFAULT_BOT_CONFIG);
@@ -78,11 +121,14 @@ export default function App() {
     setTimeout(() => setNotice((prev) => (prev === msg ? null : prev)), 4000);
   }
 
-  function handleNavigate(view: AppView, manualId?: string) {
+  function handleNavigate(view: AppView, subId?: string) {
     setBuilderError(null);
     setIdeaError(null);
     setRefineError(null);
-    if (manualId) setActiveManualId(manualId);
+    if (view === "manual" && subId) setActiveManualId(subId);
+    if (view === "cloud") {
+      setActiveCloudSection((subId as "all" | CloudSectionId) || "all");
+    }
     setActiveView(view);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -201,7 +247,11 @@ export default function App() {
   }
 
   async function handleGenerateFromBuilder() {
-    if (config.entrySignals.length === 0 && !config.customIdeaNotes.trim()) {
+    const isBuiltinStrategy =
+      config.strategyType === "scalping-m1" ||
+      config.strategyType === "trendline-micro-scalping";
+
+    if (!isBuiltinStrategy && config.entrySignals.length === 0 && !config.customIdeaNotes.trim()) {
       setBuilderError(
         "Please add at least one Entry Signal in Step 3 or describe your logic in Extra Custom Idea Notes."
       );
@@ -408,7 +458,8 @@ export default function App() {
   const activeBot = savedBots.find((b) => b.id === activeBotId) ?? null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F4F6F9]">
+    <AuthProvider>
+      <div className="min-h-screen flex flex-col bg-[#F4F6F9]">
       {/* Top Bar — Deep Plum Accent Matching Reference Screenshot */}
       <header className="sticky top-0 z-30 h-16 bg-[#4A0D6B] text-white shadow-sm">
         <div className="max-w-[1440px] mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
@@ -525,6 +576,7 @@ export default function App() {
         <Sidebar
           activeView={activeView}
           activeManualId={activeManualId}
+          activeCloudSection={activeCloudSection}
           savedBotsCount={savedBots.length}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
@@ -613,6 +665,18 @@ export default function App() {
           )}
 
           {activeView === "support" && <SupportView />}
+
+          {activeView === "cloud" && (
+            <CloudRouteGate
+              savedBots={savedBots}
+              activeSection={activeCloudSection}
+              onChangeSection={(sec) => {
+                setActiveCloudSection(sec);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              onNavigateApp={(view) => handleNavigate(view)}
+            />
+          )}
         </main>
       </div>
 
@@ -623,6 +687,7 @@ export default function App() {
           <span>Always test generated bots in Strategy Tester and on a demo account before live trading.</span>
         </div>
       </footer>
-    </div>
+      </div>
+    </AuthProvider>
   );
 }

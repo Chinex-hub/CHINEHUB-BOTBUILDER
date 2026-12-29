@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Loader2, Pencil, PlusCircle, RotateCcw, Settings, Sparkles, Trash2 } from "lucide-react";
-import { DAYS_OF_WEEK, STRATEGY_OPTIONS } from "../data/indicators";
+import {
+  DAYS_OF_WEEK,
+  DEFAULT_SCALPING_CONFIG,
+  DEFAULT_TRENDLINE_CONFIG,
+  STRATEGY_OPTIONS,
+} from "../data/indicators";
 import type {
   AuthorizedOrders,
   BotConfig,
@@ -14,6 +19,7 @@ import type {
 } from "../types/bot";
 import { HelpTooltip } from "./HelpTooltip";
 import { SignalModal } from "./SignalModal";
+import { StrategySettingsPanel } from "./StrategySettingsPanel";
 
 interface BotBuilderViewProps {
   config: BotConfig;
@@ -95,6 +101,23 @@ export function BotBuilderView({
     );
   }
 
+  function handleStrategyChange(nextStrategy: StrategyType) {
+    const nextConfig: BotConfig = {
+      ...config,
+      strategyType: nextStrategy,
+    };
+    if (nextStrategy === "scalping-m1" && !nextConfig.scalpingConfig) {
+      nextConfig.scalpingConfig = { ...DEFAULT_SCALPING_CONFIG };
+    }
+    if (nextStrategy === "trendline-micro-scalping" && !nextConfig.trendlineConfig) {
+      nextConfig.trendlineConfig = { ...DEFAULT_TRENDLINE_CONFIG };
+    }
+    onChange(nextConfig);
+  }
+
+  const isBuiltinStrategy =
+    config.strategyType === "scalping-m1" ||
+    config.strategyType === "trendline-micro-scalping";
   const showGridStep = GRID_STRATEGIES.includes(config.strategyType);
   const showMultiplier = MULTIPLIER_STRATEGIES.includes(config.strategyType);
 
@@ -187,7 +210,7 @@ export function BotBuilderView({
               <select
                 id="strategy-type"
                 value={config.strategyType}
-                onChange={(e) => update("strategyType", e.target.value as StrategyType)}
+                onChange={(e) => handleStrategyChange(e.target.value as StrategyType)}
                 className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
               >
                 {STRATEGY_OPTIONS.map((opt) => (
@@ -201,6 +224,10 @@ export function BotBuilderView({
               </p>
             </div>
           </div>
+
+          {isBuiltinStrategy && (
+            <StrategySettingsPanel config={config} onChange={onChange} />
+          )}
 
           {/* Lot Sizing */}
           <div className="grid grid-cols-1 sm:grid-cols-[190px_1fr] items-center gap-2 sm:gap-4">
@@ -937,9 +964,18 @@ export function BotBuilderView({
             </>
           )}
         </button>
-        {config.entrySignals.length === 0 && !config.customIdeaNotes.trim() && (
+        {!isBuiltinStrategy &&
+          config.entrySignals.length === 0 &&
+          !config.customIdeaNotes.trim() && (
+            <p className="text-xs text-slate-500">
+              Tip: Add at least one Entry Signal or write a custom idea note before building.
+            </p>
+          )}
+        {isBuiltinStrategy && (
           <p className="text-xs text-slate-500">
-            Tip: Add at least one Entry Signal or write a custom idea note before building.
+            Using built-in completed-candle trading logic for{" "}
+            {STRATEGY_OPTIONS.find((s) => s.id === config.strategyType)?.label}. Step 3 Entry
+            Signals are optional.
           </p>
         )}
       </div>
