@@ -10,10 +10,13 @@ interface IdeaBuilderViewProps {
   statusText?: string;
   isParsing: boolean;
   error: string | null;
+  editingBotName?: string | null;
   onIdeaChange: (val: string) => void;
   onBotNameChange: (val: string) => void;
   onPlatformChange: (val: PlatformTarget) => void;
+  onCancelEditing?: () => void;
   onGenerateFromIdea: () => void;
+  onSaveAsNew?: () => void;
   onAutoFillBuilder: () => void;
 }
 
@@ -25,10 +28,13 @@ export function IdeaBuilderView({
   statusText,
   isParsing,
   error,
+  editingBotName,
   onIdeaChange,
   onBotNameChange,
   onPlatformChange,
+  onCancelEditing,
   onGenerateFromIdea,
+  onSaveAsNew,
   onAutoFillBuilder,
 }: IdeaBuilderViewProps) {
   const busy = isGenerating || isParsing;
@@ -44,6 +50,24 @@ export function IdeaBuilderView({
           Expert Advisor code immediately, or convert your idea into editable Step 1–4 rules.
         </p>
       </div>
+
+      {editingBotName && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-xs sm:text-sm text-blue-900">
+          <span>
+            Editing saved bot: <strong className="font-semibold">{editingBotName}</strong>.
+            Rebuilding will update this bot in place (or choose &ldquo;Save as New Copy&rdquo;).
+          </span>
+          {onCancelEditing && (
+            <button
+              type="button"
+              onClick={onCancelEditing}
+              className="self-start sm:self-auto px-3 py-1.5 text-xs font-semibold text-blue-800 bg-white border border-blue-300 hover:bg-blue-100 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              Cancel Editing
+            </button>
+          )}
+        </div>
+      )}
 
       <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7 space-y-5">
         {/* Idea Input */}
@@ -170,10 +194,21 @@ export function IdeaBuilderView({
             ) : (
               <>
                 <Settings className="w-4 h-4 shrink-0" />
-                <span>Build the Bot</span>
+                <span>{editingBotName ? "Save Changes & Rebuild" : "Build the Bot"}</span>
               </>
             )}
           </button>
+
+          {editingBotName && onSaveAsNew && (
+            <button
+              type="button"
+              disabled={busy || !ideaText.trim()}
+              onClick={onSaveAsNew}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-[#4A0D6B] bg-white border border-[#4A0D6B]/30 hover:bg-[#4A0D6B]/[0.04] disabled:opacity-60 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap w-full sm:w-auto"
+            >
+              <span>Save as New Copy</span>
+            </button>
+          )}
 
           <button
             type="button"

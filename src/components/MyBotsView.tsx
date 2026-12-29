@@ -162,16 +162,14 @@ export function MyBotsView({
                         <Eye className="w-3.5 h-3.5" />
                         <span>Inspect</span>
                       </button>
-                      {bot.config && (
-                        <button
-                          type="button"
-                          onClick={() => onEditBot(bot)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2572B8] bg-blue-50 hover:bg-blue-100 rounded-md transition-colors"
-                        >
-                          <Sliders className="w-3.5 h-3.5" />
-                          <span>Edit</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => onEditBot(bot)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2572B8] bg-blue-50 hover:bg-blue-100 rounded-md transition-colors"
+                      >
+                        <Sliders className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -260,17 +258,19 @@ export function MyBotsView({
                             >
                               <Eye className="w-4 h-4" />
                             </button>
-                            {bot.config && (
-                              <button
-                                type="button"
-                                onClick={() => onEditBot(bot)}
-                                title="Edit rules in builder"
-                                aria-label={`Edit ${safeName}`}
-                                className="p-1.5 text-slate-500 hover:text-[#2572B8] hover:bg-blue-50 rounded transition-colors"
-                              >
-                                <Sliders className="w-4 h-4" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => onEditBot(bot)}
+                              title={
+                                bot.config
+                                  ? "Edit rules in builder"
+                                  : "Edit AI idea & rebuild"
+                              }
+                              aria-label={`Edit ${safeName}`}
+                              className="p-1.5 text-slate-500 hover:text-[#2572B8] hover:bg-blue-50 rounded transition-colors"
+                            >
+                              <Sliders className="w-4 h-4" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => {

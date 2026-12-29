@@ -26,9 +26,12 @@ interface BotBuilderViewProps {
   isGenerating: boolean;
   statusText?: string;
   error: string | null;
+  editingBotName?: string | null;
   onChange: (next: BotConfig) => void;
   onReset: () => void;
+  onCancelEditing?: () => void;
   onGenerate: () => void;
+  onSaveAsNew?: () => void;
   onSwitchToIdea: () => void;
 }
 
@@ -54,9 +57,12 @@ export function BotBuilderView({
   isGenerating,
   statusText,
   error,
+  editingBotName,
   onChange,
   onReset,
+  onCancelEditing,
   onGenerate,
+  onSaveAsNew,
   onSwitchToIdea,
 }: BotBuilderViewProps) {
   const [modalState, setModalState] = useState<{
@@ -153,6 +159,25 @@ export function BotBuilderView({
           </button>
         </div>
       </div>
+
+      {/* Active Edit Mode Banner */}
+      {editingBotName && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-blue-50 border border-blue-200 rounded-lg px-4 py-3 text-xs sm:text-sm text-blue-900">
+          <span>
+            Editing saved bot: <strong className="font-semibold">{editingBotName}</strong>.
+            Rebuilding will update this bot in place (or choose &ldquo;Save as New Copy&rdquo;).
+          </span>
+          {onCancelEditing && (
+            <button
+              type="button"
+              onClick={onCancelEditing}
+              className="self-start sm:self-auto px-3 py-1.5 text-xs font-semibold text-blue-800 bg-white border border-blue-300 hover:bg-blue-100 rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              Cancel Editing
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Step 1: Platform & Money Management */}
       <section className="bg-white border border-slate-200/90 rounded-lg p-4 sm:p-7">
@@ -942,28 +967,41 @@ export function BotBuilderView({
         </div>
       )}
 
-      {/* Primary Action Button (Mirrors Screenshot 24 green Build the Bot button) */}
-      <div className="flex flex-col items-center gap-2 pt-2 pb-6">
-        <button
-          type="button"
-          onClick={onGenerate}
-          disabled={isGenerating}
-          className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto sm:min-w-[230px] px-8 py-3.5 text-base font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-70 disabled:cursor-not-allowed rounded-md shadow-sm transition-colors whitespace-nowrap"
-        >
-          {isGenerating ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-              <span className="truncate max-w-[260px] sm:max-w-none">
-                {statusText || "Building Your Bot..."}
-              </span>
-            </>
-          ) : (
-            <>
-              <Settings className="w-5 h-5 shrink-0" />
-              <span>Build the Bot</span>
-            </>
+      {/* Primary Action Button */}
+      <div className="flex flex-col items-center gap-2.5 pt-2 pb-6">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 w-full sm:w-auto">
+          <button
+            type="button"
+            onClick={onGenerate}
+            disabled={isGenerating}
+            className="inline-flex items-center justify-center gap-2.5 w-full sm:w-auto sm:min-w-[230px] px-8 py-3.5 text-base font-semibold text-white bg-[#45A852] hover:bg-[#388E43] disabled:opacity-70 disabled:cursor-not-allowed rounded-md shadow-sm transition-colors whitespace-nowrap"
+          >
+            {isGenerating ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                <span className="truncate max-w-[260px] sm:max-w-none">
+                  {statusText || "Building Your Bot..."}
+                </span>
+              </>
+            ) : (
+              <>
+                <Settings className="w-5 h-5 shrink-0" />
+                <span>{editingBotName ? "Save Changes & Rebuild" : "Build the Bot"}</span>
+              </>
+            )}
+          </button>
+
+          {editingBotName && onSaveAsNew && (
+            <button
+              type="button"
+              onClick={onSaveAsNew}
+              disabled={isGenerating}
+              className="inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-[#4A0D6B] bg-white border border-[#4A0D6B]/30 hover:bg-[#4A0D6B]/[0.04] disabled:opacity-60 rounded-md transition-colors whitespace-nowrap"
+            >
+              <span>Save as New Copy</span>
+            </button>
           )}
-        </button>
+        </div>
         {!isBuiltinStrategy &&
           config.entrySignals.length === 0 &&
           !config.customIdeaNotes.trim() && (

@@ -6,8 +6,11 @@ import {
   Download,
   FileCode2,
   Loader2,
+  Pencil,
+  Save,
   Send,
   Sliders,
+  X,
 } from "lucide-react";
 import { buildPresetSetFile, strategyLabel } from "../data/indicators";
 import type { SavedBotRecord } from "../types/bot";
@@ -18,6 +21,8 @@ interface BotResultViewProps {
   isRefining: boolean;
   refineError: string | null;
   onRefine: (instruction: string) => void;
+  onRename: (newName: string) => void;
+  onUpdateCode: (tab: "mq5" | "mq4", code: string) => void;
   onEditInBuilder: (bot: SavedBotRecord) => void;
   onBackToList: () => void;
 }
@@ -29,6 +34,8 @@ export function BotResultView({
   isRefining,
   refineError,
   onRefine,
+  onRename,
+  onUpdateCode,
   onEditInBuilder,
   onBackToList,
 }: BotResultViewProps) {
@@ -38,8 +45,13 @@ export function BotResultView({
   const [activeTab, setActiveTab] = useState<CodeTab>(hasMq5 ? "mq5" : "mq4");
   const [copied, setCopied] = useState(false);
   const [instruction, setInstruction] = useState("");
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [isEditingCode, setIsEditingCode] = useState(false);
+  const [draftCode, setDraftCode] = useState("");
 
   const safeName = sanitizeFileName(bot.result.botName || bot.name);
+  const canEditActiveCode = activeTab === "mq5" || activeTab === "mq4";
 
   const presetSourceCode = hasMq5 ? bot.result.mq5Code : bot.result.mq4Code;
   const presetContent = useMemo(
@@ -106,9 +118,59 @@ export function BotResultView({
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to My Bots</span>
           </button>
-          <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight break-words">
-            {safeName}
-          </h1>
+          {isRenaming ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!draftName.trim()) return;
+                onRename(draftName);
+                setIsRenaming(false);
+              }}
+              className="flex flex-wrap items-center gap-2 py-0.5"
+            >
+              <input
+                type="text"
+                autoFocus
+                value={draftName}
+                onChange={(e) => setDraftName(e.target.value)}
+                aria-label="New bot name"
+                className="h-9 px-3 text-base font-display font-bold text-slate-900 bg-white border border-[#2572B8] rounded-md focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+              />
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded-md"
+              >
+                <Save className="w-3.5 h-3.5" />
+                Save
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRenaming(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancel
+              </button>
+            </form>
+          ) : (
+            <div className="flex items-center gap-2">
+              <h1 className="font-display text-2xl font-bold text-slate-900 tracking-tight break-words">
+                {safeName}
+              </h1>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftName(safeName);
+                  setIsRenaming(true);
+                }}
+                title="Rename bot"
+                aria-label="Rename bot"
+                className="p-1.5 text-slate-400 hover:text-[#2572B8] hover:bg-blue-50 rounded transition-colors shrink-0"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           <p className="text-xs text-slate-500">
             <span>{bot.platform === "both" ? "MT5 & MT4" : bot.platform.toUpperCase()}</span>
             <span aria-hidden="true"> · </span>
@@ -125,16 +187,14 @@ export function BotResultView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0 w-full sm:w-auto">
-          {bot.config && (
-            <button
-              type="button"
-              onClick={() => onEditInBuilder(bot)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
-            >
-              <Sliders className="w-3.5 h-3.5 shrink-0" />
-              <span>Edit Rules</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => onEditInBuilder(bot)}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md transition-colors whitespace-nowrap flex-1 sm:flex-none"
+          >
+            <Sliders className="w-3.5 h-3.5 shrink-0" />
+            <span>{bot.config ? "Edit Rules" : "Edit Idea"}</span>
+          </button>
           {hasMq5 && (
             <button
               type="button"
@@ -235,7 +295,10 @@ export function BotResultView({
             {hasMq5 && (
               <button
                 type="button"
-                onClick={() => setActiveTab("mq5")}
+                onClick={() => {
+                  setIsEditingCode(false);
+                  setActiveTab("mq5");
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
                   activeTab === "mq5"
                     ? "bg-white text-slate-900 shadow-sm"
@@ -248,7 +311,10 @@ export function BotResultView({
             {hasMq4 && (
               <button
                 type="button"
-                onClick={() => setActiveTab("mq4")}
+                onClick={() => {
+                  setIsEditingCode(false);
+                  setActiveTab("mq4");
+                }}
                 className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
                   activeTab === "mq4"
                     ? "bg-white text-slate-900 shadow-sm"
@@ -260,7 +326,10 @@ export function BotResultView({
             )}
             <button
               type="button"
-              onClick={() => setActiveTab("set")}
+              onClick={() => {
+                setIsEditingCode(false);
+                setActiveTab("set");
+              }}
               className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
                 activeTab === "set"
                   ? "bg-white text-slate-900 shadow-sm"
@@ -271,7 +340,10 @@ export function BotResultView({
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("install")}
+              onClick={() => {
+                setIsEditingCode(false);
+                setActiveTab("install");
+              }}
               className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap ${
                 activeTab === "install"
                   ? "bg-white text-slate-900 shadow-sm"
@@ -285,8 +357,44 @@ export function BotResultView({
           <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-slate-500">
             <span className="font-mono tabular-nums inline-flex items-center gap-1">
               <FileCode2 className="w-3.5 h-3.5" />
-              {lineCount} lines
+              {isEditingCode ? draftCode.split("\n").length : lineCount} lines
             </span>
+            {canEditActiveCode && !isEditingCode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftCode(displayedCode);
+                  setIsEditingCode(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-[#2572B8] bg-white border border-[#2572B8]/30 hover:bg-blue-50 rounded transition-colors whitespace-nowrap"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Code</span>
+              </button>
+            )}
+            {canEditActiveCode && isEditingCode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateCode(activeTab, draftCode);
+                    setIsEditingCode(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-white bg-[#45A852] hover:bg-[#388E43] rounded transition-colors whitespace-nowrap"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Save Code</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingCode(false)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded transition-colors whitespace-nowrap"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={handleCopy}
@@ -315,9 +423,19 @@ export function BotResultView({
           </div>
         </div>
 
-        <pre className="bg-[#0F172A] text-slate-100 p-3.5 sm:p-5 text-[11.5px] sm:text-[12.5px] leading-relaxed font-mono overflow-x-auto max-h-[540px] overflow-y-auto code-scrollbar">
-          <code>{displayedCode}</code>
-        </pre>
+        {canEditActiveCode && isEditingCode ? (
+          <textarea
+            value={draftCode}
+            onChange={(e) => setDraftCode(e.target.value)}
+            spellCheck={false}
+            aria-label={`Edit ${activeTab.toUpperCase()} source code`}
+            className="w-full min-h-[420px] max-h-[640px] bg-[#0F172A] text-slate-100 p-3.5 sm:p-5 text-[11.5px] sm:text-[12.5px] leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#2572B8] code-scrollbar resize-y"
+          />
+        ) : (
+          <pre className="bg-[#0F172A] text-slate-100 p-3.5 sm:p-5 text-[11.5px] sm:text-[12.5px] leading-relaxed font-mono overflow-x-auto max-h-[540px] overflow-y-auto code-scrollbar">
+            <code>{displayedCode}</code>
+          </pre>
+        )}
       </section>
 
       {/* Follow-Up AI Refinement */}

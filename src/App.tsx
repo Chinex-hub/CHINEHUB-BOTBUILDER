@@ -102,6 +102,7 @@ export default function App() {
 
   const [savedBots, setSavedBots] = useState<SavedBotRecord[]>(() => loadSavedBots());
   const [activeBotId, setActiveBotId] = useState<string | null>(null);
+  const [editingBotId, setEditingBotId] = useState<string | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationStatus, setGenerationStatus] = useState<string>("");
@@ -149,12 +150,44 @@ export default function App() {
     platform: PlatformTarget,
     strategyType: StrategyType,
     snapshotConfig?: BotConfig,
-    promptText?: string
+    promptText?: string,
+    saveAsNew = false
   ) {
     const now = new Date().toISOString();
+    const safeName = sanitizeFileName(result.botName || snapshotConfig?.botName || ideaBotName);
+    const updateExistingId = !saveAsNew ? editingBotId : null;
+
+    if (updateExistingId && savedBots.some((b) => b.id === updateExistingId)) {
+      setSavedBots((prev) =>
+        prev.map((item) =>
+          item.id === updateExistingId
+            ? {
+                ...item,
+                name: safeName,
+                platform,
+                strategyType,
+                sourceMode,
+                ideaPrompt: promptText,
+                config: snapshotConfig,
+                result: {
+                  ...result,
+                  botName: safeName,
+                },
+                updatedAt: now,
+              }
+            : item
+        )
+      );
+      setActiveBotId(updateExistingId);
+      setEditingBotId(null);
+      setActiveView("bot-result");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return true;
+    }
+
     const record: SavedBotRecord = {
       id: `bot-${Date.now()}`,
-      name: sanitizeFileName(result.botName || snapshotConfig?.botName || ideaBotName),
+      name: safeName,
       platform,
       strategyType,
       sourceMode,
@@ -162,15 +195,17 @@ export default function App() {
       config: snapshotConfig,
       result: {
         ...result,
-        botName: sanitizeFileName(result.botName || snapshotConfig?.botName || ideaBotName),
+        botName: safeName,
       },
       createdAt: now,
       updatedAt: now,
     };
     setSavedBots((prev) => [record, ...prev]);
     setActiveBotId(record.id);
+    setEditingBotId(null);
     setActiveView("bot-result");
     window.scrollTo({ top: 0, behavior: "smooth" });
+    return false;
   }
 
   async function readApiJson(response: Response) {
@@ -246,7 +281,7 @@ export default function App() {
     return finalResult;
   }
 
-  async function handleGenerateFromBuilder() {
+  async function handleGenerateFromBuilder(saveAsNew = false) {
     const isBuiltinStrategy =
       config.strategyType === "scalping-m1" ||
       config.strategyType === "trendline-micro-scalping";
@@ -278,15 +313,22 @@ export default function App() {
         }),
       });
       const result = await readBotGenerationStream(response, setGenerationStatus);
-      saveGeneratedBot(
+      const updatedExisting = saveGeneratedBot(
         result,
         "visual",
         config.platform,
         config.strategyType,
         config,
-        config.customIdeaNotes || undefined
+        config.customIdeaNotes || undefined,
+        saveAsNew
       );
-      showNotice("Bot generated and saved to My Bots.");
+      showNotice(
+        updatedExisting
+          ? "Saved changes and rebuilt your bot."
+          : saveAsNew
+            ? "Saved as a new copy in My Bots."
+            : "Bot generated and saved to My Bots."
+      );
     } catch (err) {
       setBuilderError(err instanceof Error ? err.message : "Could not generate bot code.");
     } finally {
@@ -295,7 +337,7 @@ export default function App() {
     }
   }
 
-  async function handleGenerateFromIdea() {
+  async function handleGenerateFromIdea(saveAsNew = false) {
     if (!ideaText.trim()) {
       setIdeaError("Please describe your trading bot idea first.");
       return;
@@ -320,15 +362,22 @@ export default function App() {
         }),
       });
       const result = await readBotGenerationStream(response, setGenerationStatus);
-      saveGeneratedBot(
+      const updatedExisting = saveGeneratedBot(
         result,
         "idea",
         ideaPlatform,
         "basic",
         undefined,
-        ideaText
+        ideaText,
+        saveAsNew
       );
-      showNotice("Bot generated from your idea and saved to My Bots.");
+      showNotice(
+        updatedExisting
+          ? "Saved changes and rebuilt your bot from the updated idea."
+          : saveAsNew
+            ? "Saved as a new copy in My Bots."
+            : "Bot generated from your idea and saved to My Bots."
+      );
     } catch (err) {
       setIdeaError(err instanceof Error ? err.message : "Could not generate bot code.");
     } finally {
@@ -440,13 +489,69 @@ export default function App() {
   }
 
   function handleEditSavedBot(bot: SavedBotRecord) {
-    if (!bot.config) return;
-    setConfig(bot.config);
-    handleNavigate("builder");
+    setEditingBotId(bot.id);
+    if (bot.config) {
+      setConfig(bot.config);
+      handleNavigate("builder");
+      showNotice(`Editing "${sanitizeFileName(bot.result.botName || bot.name)}" in the builder.`);
+      return;
+    }
+    setIdeaText(bot.ideaPrompt || "");
+    setIdeaBotName(sanitizeFileName(bot.result.botName || bot.name));
+    setIdeaPlatform(bot.platform);
+    handleNavigate("idea");
+    showNotice(`Editing "${sanitizeFileName(bot.result.botName || bot.name)}" in AI Idea mode.`);
+  }
+
+  function handleCancelEditing() {
+    setEditingBotId(null);
+    showNotice("Exited edit mode. New builds will create a fresh bot.");
+  }
+
+  function handleRenameBot(id: string, rawName: string) {
+    const clean = sanitizeFileName(rawName);
+    if (!clean) return;
+    const now = new Date().toISOString();
+    setSavedBots((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              name: clean,
+              config: item.config ? { ...item.config, botName: clean } : item.config,
+              result: { ...item.result, botName: clean },
+              updatedAt: now,
+            }
+          : item
+      )
+    );
+    showNotice(`Bot renamed to "${clean}".`);
+  }
+
+  function handleUpdateBotCode(id: string, platformTab: "mq5" | "mq4", code: string) {
+    const now = new Date().toISOString();
+    setSavedBots((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              result:
+                platformTab === "mq5"
+                  ? { ...item.result, mq5Code: code }
+                  : { ...item.result, mq4Code: code },
+              updatedAt: now,
+            }
+          : item
+      )
+    );
+    showNotice(`Saved changes to .${platformTab} source code.`);
   }
 
   function handleDeleteSavedBot(id: string) {
     setSavedBots((prev) => prev.filter((item) => item.id !== id));
+    if (editingBotId === id) {
+      setEditingBotId(null);
+    }
     if (activeBotId === id) {
       setActiveBotId(null);
       if (activeView === "bot-result") {
@@ -555,7 +660,10 @@ export default function App() {
           <div className="shrink-0">
             <button
               type="button"
-              onClick={() => handleNavigate("builder")}
+              onClick={() => {
+                setEditingBotId(null);
+                handleNavigate("builder");
+              }}
               className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-[#FACC15] border border-[#EAB308] hover:bg-[#EAB308] hover:text-[#2E0644] rounded-md transition-colors whitespace-nowrap shrink-0"
             >
               Create New Bot
@@ -592,9 +700,23 @@ export default function App() {
               isGenerating={isGenerating}
               statusText={generationStatus}
               error={builderError}
+              editingBotName={
+                editingBotId
+                  ? sanitizeFileName(
+                      savedBots.find((b) => b.id === editingBotId)?.result.botName ||
+                        savedBots.find((b) => b.id === editingBotId)?.name ||
+                        ""
+                    ) || null
+                  : null
+              }
               onChange={setConfig}
-              onReset={() => setConfig(DEFAULT_BOT_CONFIG)}
-              onGenerate={handleGenerateFromBuilder}
+              onReset={() => {
+                setEditingBotId(null);
+                setConfig(DEFAULT_BOT_CONFIG);
+              }}
+              onCancelEditing={handleCancelEditing}
+              onGenerate={() => handleGenerateFromBuilder(false)}
+              onSaveAsNew={() => handleGenerateFromBuilder(true)}
               onSwitchToIdea={() => handleNavigate("idea")}
             />
           )}
@@ -608,10 +730,21 @@ export default function App() {
               statusText={generationStatus}
               isParsing={isParsing}
               error={ideaError}
+              editingBotName={
+                editingBotId
+                  ? sanitizeFileName(
+                      savedBots.find((b) => b.id === editingBotId)?.result.botName ||
+                        savedBots.find((b) => b.id === editingBotId)?.name ||
+                        ""
+                    ) || null
+                  : null
+              }
               onIdeaChange={setIdeaText}
               onBotNameChange={setIdeaBotName}
               onPlatformChange={setIdeaPlatform}
-              onGenerateFromIdea={handleGenerateFromIdea}
+              onCancelEditing={handleCancelEditing}
+              onGenerateFromIdea={() => handleGenerateFromIdea(false)}
+              onSaveAsNew={() => handleGenerateFromIdea(true)}
               onAutoFillBuilder={handleAutoFillBuilder}
             />
           )}
@@ -625,7 +758,10 @@ export default function App() {
               }}
               onEditBot={handleEditSavedBot}
               onDeleteBot={handleDeleteSavedBot}
-              onNavigate={handleNavigate}
+              onNavigate={(view) => {
+                if (view === "builder" || view === "idea") setEditingBotId(null);
+                handleNavigate(view);
+              }}
             />
           )}
 
@@ -635,6 +771,8 @@ export default function App() {
               isRefining={isRefining}
               refineError={refineError}
               onRefine={handleRefineActiveBot}
+              onRename={(newName) => handleRenameBot(activeBot.id, newName)}
+              onUpdateCode={(tab, code) => handleUpdateBotCode(activeBot.id, tab, code)}
               onEditInBuilder={handleEditSavedBot}
               onBackToList={() => handleNavigate("my-bots")}
             />
