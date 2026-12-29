@@ -1,15 +1,25 @@
 import { GoogleGenAI } from "@google/genai";
 
-const MODEL_NAME = "gemini-helium";
+const PRIMARY_MODEL = "gemini-3.5-flash-lite";
+const FALLBACK_MODEL = "gemini-helium";
+
+type HttpError = Error & { status?: number; retryable?: boolean };
+
+function makeHttpError(message: string, status: number, retryable = false): HttpError {
+  const err = new Error(message) as HttpError;
+  err.status = status;
+  err.retryable = retryable;
+  return err;
+}
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    const err = new Error(
-      "GEMINI_API_KEY is not configured on the server. Add it in your hosting Environment Variables and redeploy."
-    ) as Error & { status?: number };
-    err.status = 500;
-    throw err;
+    throw makeHttpError(
+      "GEMINI_API_KEY is not configured on the server. Add it in your hosting Environment Variables and redeploy.",
+      500,
+      false
+    );
   }
   return new GoogleGenAI({
     apiKey,
@@ -17,20 +27,59 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
+function isAuthError(err: unknown): boolean {
+  const e = err as { status?: number; message?: string };
+  const msg = e?.message || "";
+  return (
+    e?.status === 401 ||
+    e?.status === 403 ||
+    /API_KEY_INVALID|PERMISSION_DENIED/i.test(msg)
+  );
+}
+
+function mapStreamErrorCode(code?: string): number {
+  const normalized = (code || "").toLowerCase();
+  if (normalized.includes("rate_limit") || normalized.includes("quota") || normalized.includes("resource_exhausted")) {
+    return 429;
+  }
+  if (normalized.includes("service_unavailable") || normalized.includes("overloaded") || normalized.includes("internal")) {
+    return 503;
+  }
+  if (normalized.includes("unauthenticated") || normalized.includes("permission")) {
+    return 403;
+  }
+  if (normalized.includes("invalid_argument")) {
+    return 400;
+  }
+  return 500;
+}
+
 export function extractApiError(err: unknown): { status: number; message: string } {
   const e = err as { status?: number; message?: string; code?: number };
   const rawMessage = e?.message || "Unexpected server error while generating trading bot code.";
 
-  if (/API_KEY_INVALID|PERMISSION_DENIED/i.test(rawMessage) || e?.status === 401 || e?.status === 403) {
+  if (isAuthError(err)) {
     return {
       status: 403,
       message: "Gemini API key is missing or invalid. Please check GEMINI_API_KEY in Environment Variables / Secrets.",
     };
   }
-  if (/RESOURCE_EXHAUSTED/i.test(rawMessage) || e?.status === 429) {
+  if (/RESOURCE_EXHAUSTED|rate limit|quota/i.test(rawMessage) || e?.status === 429) {
     return {
       status: 429,
-      message: "Rate limit or quota reached for the Gemini API. Please try again in a moment.",
+      message: "Rate limit or daily quota reached for the Gemini API. Please wait a moment and try again.",
+    };
+  }
+  if (/service_unavailable|high demand|overloaded/i.test(rawMessage) || e?.status === 503) {
+    return {
+      status: 503,
+      message: "The AI service is temporarily experiencing high demand. Please try again in a few seconds.",
+    };
+  }
+  if (/timed? out|aborted/i.test(rawMessage) || e?.status === 504) {
+    return {
+      status: 504,
+      message: "The AI model took too long to respond. Please try again or pick MT5 / MT4 individually.",
     };
   }
   return {
@@ -39,15 +88,136 @@ export function extractApiError(err: unknown): { status: number; message: string
   };
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(makeHttpError(`${label} timed out after ${Math.round(ms / 1000)}s.`, 504, true));
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function extractInteractionText(interaction: unknown): string {
+  const obj = interaction as {
+    output_text?: string;
+    steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+  };
+  if (typeof obj?.output_text === "string" && obj.output_text.trim().length > 0) {
+    return obj.output_text;
+  }
+  if (Array.isArray(obj?.steps)) {
+    const parts: string[] = [];
+    for (const step of obj.steps) {
+      if (step?.type === "model_output" && Array.isArray(step.content)) {
+        for (const c of step.content) {
+          if (c?.type === "text" && typeof c.text === "string") {
+            parts.push(c.text);
+          }
+        }
+      }
+    }
+    if (parts.length > 0) return parts.join("");
+  }
+  return "";
+}
+
 function parseJsonResponse<T>(text: string | undefined): T {
-  if (!text) {
-    throw new Error("The AI model returned an empty response. Please try again.");
+  if (!text || !text.trim()) {
+    throw makeHttpError("The AI model returned an empty response. Please try again.", 502, true);
   }
   const trimmed = text.trim();
   const unwrapped = trimmed.startsWith("```")
-    ? trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "")
+    ? trimmed.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim()
     : trimmed;
-  return JSON.parse(unwrapped) as T;
+
+  try {
+    return JSON.parse(unwrapped) as T;
+  } catch {
+    const objectMatch = unwrapped.match(/\{[\s\S]*\}/);
+    if (objectMatch) {
+      try {
+        return JSON.parse(objectMatch[0]) as T;
+      } catch {
+        // Fall through to retryable error
+      }
+    }
+    throw makeHttpError(
+      "The AI model returned an incomplete response. Please try again.",
+      502,
+      true
+    );
+  }
+}
+
+function stripCodeFences(code: string): string {
+  const trimmed = (code || "").trim();
+  if (!trimmed.startsWith("```")) return trimmed;
+  return trimmed
+    .replace(/^```(?:mql5|mql4|mq5|mq4|cpp|c\+\+|c)?\s*/i, "")
+    .replace(/\s*```$/, "")
+    .trim();
+}
+
+function sanitizeAndValidateBot(
+  raw: GeneratedBotPayload,
+  platform: "mt5" | "mt4"
+): GeneratedBotPayload {
+  let mq5Code = typeof raw.mq5Code === "string" ? stripCodeFences(raw.mq5Code) : "";
+  let mq4Code = typeof raw.mq4Code === "string" ? stripCodeFences(raw.mq4Code) : "";
+
+  if (platform === "mt5") {
+    mq4Code = "";
+    // #property strict is MQL4-only and triggers unnecessary warnings in MT5 MetaEditor
+    mq5Code = mq5Code.replace(/^\s*#property\s+strict\s*$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!mq5Code || (!mq5Code.includes("OnTick") && !mq5Code.includes("OnInit"))) {
+      throw makeHttpError("Generated MT5 code was incomplete. Please try again.", 502, true);
+    }
+    const opens = (mq5Code.match(/\{/g) || []).length;
+    const closes = (mq5Code.match(/\}/g) || []).length;
+    if (opens === 0 || opens !== closes) {
+      throw makeHttpError("Generated MT5 code was truncated. Please try again.", 502, true);
+    }
+  } else {
+    mq5Code = "";
+    if (!mq4Code || (!mq4Code.includes("OnTick") && !mq4Code.includes("OnInit"))) {
+      throw makeHttpError("Generated MT4 code was incomplete. Please try again.", 502, true);
+    }
+    if (!/#property\s+strict/.test(mq4Code)) {
+      mq4Code = `#property strict\n${mq4Code}`;
+    }
+    const opens = (mq4Code.match(/\{/g) || []).length;
+    const closes = (mq4Code.match(/\}/g) || []).length;
+    if (opens === 0 || opens !== closes) {
+      throw makeHttpError("Generated MT4 code was truncated. Please try again.", 502, true);
+    }
+  }
+
+  return {
+    botName:
+      typeof raw.botName === "string" && raw.botName.trim()
+        ? raw.botName.trim().replace(/[^A-Za-z0-9_]/g, "_")
+        : "CHINEXHUB_EA",
+    strategySummary:
+      typeof raw.strategySummary === "string" && raw.strategySummary.trim()
+        ? raw.strategySummary.trim()
+        : `Custom ${platform.toUpperCase()} Expert Advisor generated by CHINEXHUB.`,
+    keyRules: Array.isArray(raw.keyRules) ? raw.keyRules.filter(Boolean) : [],
+    mq5Code,
+    mq4Code,
+    inputNotes: Array.isArray(raw.inputNotes) ? raw.inputNotes : [],
+    warnings: Array.isArray(raw.warnings) && raw.warnings.length > 0
+      ? raw.warnings
+      : ["Backtest in MetaTrader Strategy Tester and forward-test on a demo account before trading live funds."],
+  };
 }
 
 const generateBotSchema = {
@@ -282,28 +452,33 @@ function buildPlatformPrompt(params: {
   const platformRules =
     platform === "mt5"
       ? `Generate MQL5 (.mq5) ONLY and set mq4Code to "".
-- Include #property copyright, #property version "1.00", #property description, and #include <Trade\\Trade.mqh>.
-- Instantiate CTrade trade; configure trade.SetExpertMagicNumber(InpMagicNumber) and trade.SetDeviationInPoints(InpSlippage) inside OnInit().
-- Expose clean input parameters prefixed with Inp (lot size / risk %, magic number, max spread, SL/TP, trailing stop, indicator periods, trading hours/days, alerts).
-- Create indicator handles (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI) in OnInit(), validate against INVALID_HANDLE, release with IndicatorRelease() in OnDeinit().
-- Use CopyBuffer() with count checks and ArraySetAsSeries(..., true) where indexing bar 1 / bar 2.
-- Evaluate entry signals on closed bars (new bar detection via iTime(_Symbol, PERIOD_CURRENT, 0)).
-- Compute pip factor (_Digits == 3 || _Digits == 5 ? 10 * _Point : _Point), normalize prices via NormalizeDouble(price, _Digits), normalize volume against SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_VOLUME_STEP.
-- Handle Risk % lot sizing safely using ACCOUNT_BALANCE, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE (guard divide-by-zero).`
+- Include #property copyright "CHINEXHUB", #property version "1.00", #property description, and #include <Trade\\Trade.mqh>. Do NOT include #property strict (MQL4-only).
+- Instantiate CTrade trade; configure trade.SetExpertMagicNumber(InpMagicNumber), trade.SetDeviationInPoints(InpSlippage), and trade.SetTypeFillingBySymbol(_Symbol) inside OnInit().
+- Expose clean input parameters prefixed with Inp (lot size / risk %, daily max loss %, max orders, max spread in points, slippage, magic number, SL/TP, break-even/trailing stop, indicator periods, trading hours/days, alerts).
+- Create indicator handles (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI) in OnInit(), validate each against INVALID_HANDLE, and release every handle with IndicatorRelease() in OnDeinit().
+- Use CopyBuffer() with count checks and ArraySetAsSeries(..., true) before indexing bar 1 / bar 2.
+- Evaluate entry signals on closed bars (new bar detection via iTime(_Symbol, PERIOD_CURRENT, 0)) so entries do not repaint or spam on every tick, while managing break-even/trailing stops on live ticks.
+- Filter positions strictly by PositionGetTicket(i), PositionSelectByTicket(ticket), PositionGetString(POSITION_SYMBOL) == _Symbol, and PositionGetInteger(POSITION_MAGIC) == InpMagicNumber (loop backward when closing/modifying).
+- Check spread in points using SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) <= InpMaxSpreadPoints (never confuse pips and points).
+- Respect SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL) before placing or modifying SL/TP/trailing stops.
+- Compute pip factor (_Digits == 3 || _Digits == 5 ? 10 * _Point : _Point), normalize prices via NormalizeDouble(price, _Digits), and floor/clamp volume against SYMBOL_VOLUME_MIN, SYMBOL_VOLUME_MAX, SYMBOL_VOLUME_STEP.
+- Handle Risk % lot sizing safely using ACCOUNT_BALANCE, SYMBOL_TRADE_TICK_VALUE, SYMBOL_TRADE_TICK_SIZE (guard against zero) and include a Daily Max Loss % guard using HistorySelect/day-start balance or equity.`
       : `Generate MQL4 (.mq4) ONLY and set mq5Code to "".
-- Include #property strict, #property copyright, #property version "1.00", #property description.
+- Include #property strict, #property copyright "CHINEXHUB", #property version "1.00", #property description.
 - Use native MQL4 functions (iMA, iRSI, iMACD, iBands, iStochastic, iATR, iADX, iIchimoku, iSAR, iCCI, OrderSend, OrderSelect, OrderModify, OrderClose, OrderDelete, RefreshRates).
-- Filter all orders strictly by Symbol() and InpMagicNumber.
-- Loop backward (for int i = OrdersTotal() - 1; i >= 0; i--) when modifying or closing orders.
-- Always check return values of OrderSend/OrderModify/OrderClose and print helpful diagnostics on error.
-- Use clean input parameters, risk controls, new-bar detection, trading hours/days, and alerts.`;
+- Filter all orders strictly by OrderSymbol() == Symbol() && OrderMagicNumber() == InpMagicNumber.
+- Loop backward (for(int i = OrdersTotal() - 1; i >= 0; i--)) when modifying or closing orders.
+- Check MarketInfo(Symbol(), MODE_STOPLEVEL) before placing/modifying SL/TP/trailing stops, and normalize lots against MODE_MINLOT, MODE_MAXLOT, MODE_LOTSTEP.
+- Always check return values of OrderSend/OrderModify/OrderClose and print GetLastError() diagnostics on error.
+- Use clean input parameters, risk % sizing (guard divide-by-zero), daily max loss % guard, max spread filter in points, new-bar entry detection, trading hours/days, and alerts.`;
 
   const systemInstruction = `You are a senior quantitative MQL5 and MQL4 Expert Advisor developer.
-Generate clean, self-contained, compilable MetaTrader Expert Advisor source code.
-Keep code compact and idiomatic (no banner comments or verbose repetition) so it generates fast while staying complete and working — never use pseudocode, placeholders, or TODO comments.
+Generate clean, self-contained, zero-error compilable MetaTrader Expert Advisor source code with standard indentation and readable line breaks (no filler banner comments or verbose prose).
+Never use pseudocode, placeholders, or TODO comments, and ensure every brace and semicolon is properly closed.
 
 ${platformRules}
 - Implement every requested strategy mechanism honestly (Grid spacing, Martingale multiplier capped by MaxOrders, Recovery Zone hedging levels, Break-Even, ATR/Fixed Trailing Stop, Trading Hours/Days filter, Close on Trend Change, Push via SendNotification, Email via SendMail, Sound via PlaySound).
+- Never promise guaranteed profits; include practical risk & Strategy Tester reminders in warnings.
 - Return valid JSON matching the schema.`;
 
   const userPrompt =
@@ -346,6 +521,41 @@ function mergeDualResults(
   };
 }
 
+async function createJsonInteraction<T>(
+  ai: GoogleGenAI,
+  options: {
+    model: string;
+    systemInstruction: string;
+    input: string;
+    thinkingLevel: "minimal" | "low";
+    schema: Record<string, unknown>;
+    timeoutMs: number;
+  }
+): Promise<T> {
+  const interaction = await withTimeout(
+    ai.interactions.create({
+      model: options.model,
+      system_instruction: options.systemInstruction,
+      input: options.input,
+      store: false,
+      generation_config: { thinking_level: options.thinkingLevel },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: options.schema,
+      },
+    }),
+    options.timeoutMs,
+    `AI request (${options.model})`
+  );
+
+  if (interaction.status === "failed") {
+    throw makeHttpError("The AI model failed to complete this request. Please try again.", 502, true);
+  }
+
+  return parseJsonResponse<T>(extractInteractionText(interaction));
+}
+
 async function generateSinglePlatformBot(
   ai: GoogleGenAI,
   params: {
@@ -357,21 +567,116 @@ async function generateSinglePlatformBot(
   }
 ): Promise<GeneratedBotPayload> {
   const { systemInstruction, userPrompt } = buildPlatformPrompt(params);
+  const attempts: Array<{ model: string; thinkingLevel: "low"; timeoutMs: number }> = [
+    { model: PRIMARY_MODEL, thinkingLevel: "low", timeoutMs: 25000 },
+    { model: FALLBACK_MODEL, thinkingLevel: "low", timeoutMs: 25000 },
+  ];
 
-  const interaction = await ai.interactions.create({
-    model: MODEL_NAME,
-    system_instruction: systemInstruction,
-    input: userPrompt,
-    store: false,
-    generation_config: { thinking_level: "minimal" },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: generateBotSchema,
-    },
-  });
+  let lastErr: unknown;
+  for (const attempt of attempts) {
+    try {
+      const parsed = await createJsonInteraction<GeneratedBotPayload>(ai, {
+        model: attempt.model,
+        systemInstruction,
+        input: userPrompt,
+        thinkingLevel: attempt.thinkingLevel,
+        schema: generateBotSchema,
+        timeoutMs: attempt.timeoutMs,
+      });
+      return sanitizeAndValidateBot(parsed, params.platform);
+    } catch (err) {
+      if (isAuthError(err)) throw err;
+      lastErr = err;
+      console.warn(`[generateSinglePlatformBot] ${attempt.model} failed:`, (err as Error)?.message);
+    }
+  }
+  throw lastErr;
+}
 
-  return parseJsonResponse<GeneratedBotPayload>(interaction.output_text);
+async function runStreamAttempt(
+  ai: GoogleGenAI,
+  options: {
+    model: string;
+    systemInstruction: string;
+    input: string;
+    thinkingLevel: "low";
+    timeoutMs: number;
+    platform: "mt5" | "mt4";
+  },
+  onChunk: (chars: number) => void
+): Promise<GeneratedBotPayload> {
+  const stream = await withTimeout(
+    ai.interactions.create({
+      model: options.model,
+      system_instruction: options.systemInstruction,
+      input: options.input,
+      store: false,
+      stream: true,
+      generation_config: { thinking_level: options.thinkingLevel },
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: generateBotSchema,
+      },
+    }),
+    options.timeoutMs,
+    `AI stream (${options.model})`
+  );
+
+  let fullText = "";
+  let lastReported = 0;
+  const startedAt = Date.now();
+
+  for await (const event of stream) {
+    if (Date.now() - startedAt > options.timeoutMs) {
+      throw makeHttpError(
+        `AI stream (${options.model}) timed out after ${Math.round(options.timeoutMs / 1000)}s.`,
+        504,
+        true
+      );
+    }
+
+    const ev = event as {
+      event_type?: string;
+      delta?: { type?: string; text?: string };
+      error?: { message?: string; code?: string };
+      interaction?: {
+        status?: string;
+        output_text?: string;
+        steps?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+      };
+    };
+
+    if (ev.event_type === "error") {
+      const code = ev.error?.code;
+      const status = mapStreamErrorCode(code);
+      const message =
+        ev.error?.message || "The AI service encountered an error while streaming your bot.";
+      throw makeHttpError(message, status, status >= 500 || status === 429);
+    }
+
+    if (ev.event_type === "step.delta" && ev.delta?.type === "text" && ev.delta.text) {
+      fullText += ev.delta.text;
+      if (fullText.length - lastReported >= 350) {
+        lastReported = fullText.length;
+        onChunk(fullText.length);
+      }
+      continue;
+    }
+
+    if (ev.event_type === "interaction.completed") {
+      if (ev.interaction?.status === "failed") {
+        throw makeHttpError("The AI model failed to generate this bot. Please try again.", 502, true);
+      }
+      if (!fullText.trim()) {
+        fullText = extractInteractionText(ev.interaction);
+      }
+    }
+  }
+
+  onChunk(fullText.length);
+  const parsed = parseJsonResponse<GeneratedBotPayload>(fullText);
+  return sanitizeAndValidateBot(parsed, options.platform);
 }
 
 async function streamSinglePlatformBot(
@@ -383,39 +688,69 @@ async function streamSinglePlatformBot(
     platform: "mt5" | "mt4";
     botName: unknown;
   },
-  onChunk: (chars: number) => void
+  onChunk: (chars: number) => void,
+  onStatus?: (message: string) => void
 ): Promise<GeneratedBotPayload> {
   const { systemInstruction, userPrompt } = buildPlatformPrompt(params);
+  let lastErr: unknown;
 
-  const stream = await ai.interactions.create({
-    model: MODEL_NAME,
-    system_instruction: systemInstruction,
-    input: userPrompt,
-    store: false,
-    stream: true,
-    generation_config: { thinking_level: "minimal" },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: generateBotSchema,
-    },
-  });
-
-  let fullText = "";
-  let lastReported = 0;
-
-  for await (const event of stream) {
-    if (event.event_type === "step.delta" && event.delta.type === "text" && event.delta.text) {
-      fullText += event.delta.text;
-      if (fullText.length - lastReported >= 350) {
-        lastReported = fullText.length;
-        onChunk(fullText.length);
-      }
-    }
+  // Attempt 1: Fast streaming with primary model
+  try {
+    return await runStreamAttempt(
+      ai,
+      {
+        model: PRIMARY_MODEL,
+        systemInstruction,
+        input: userPrompt,
+        thinkingLevel: "low",
+        timeoutMs: 22000,
+        platform: params.platform,
+      },
+      onChunk
+    );
+  } catch (err) {
+    if (isAuthError(err)) throw err;
+    lastErr = err;
+    console.warn(`[streamSinglePlatformBot] primary stream failed:`, (err as Error)?.message);
   }
 
-  onChunk(fullText.length);
-  return parseJsonResponse<GeneratedBotPayload>(fullText);
+  // Attempt 2: Non-streaming retry on primary model (immune to mid-stream disconnects)
+  onStatus?.(`Retrying ${params.platform.toUpperCase()} generation...`);
+  try {
+    const parsed = await createJsonInteraction<GeneratedBotPayload>(ai, {
+      model: PRIMARY_MODEL,
+      systemInstruction,
+      input: userPrompt,
+      thinkingLevel: "low",
+      schema: generateBotSchema,
+      timeoutMs: 24000,
+    });
+    return sanitizeAndValidateBot(parsed, params.platform);
+  } catch (err) {
+    if (isAuthError(err)) throw err;
+    lastErr = err;
+    console.warn(`[streamSinglePlatformBot] primary retry failed:`, (err as Error)?.message);
+  }
+
+  // Attempt 3: Backup model fallback (when primary is spiked/unavailable)
+  onStatus?.(`Finalizing ${params.platform.toUpperCase()} with backup model...`);
+  try {
+    const parsed = await createJsonInteraction<GeneratedBotPayload>(ai, {
+      model: FALLBACK_MODEL,
+      systemInstruction,
+      input: userPrompt,
+      thinkingLevel: "low",
+      schema: generateBotSchema,
+      timeoutMs: 22000,
+    });
+    return sanitizeAndValidateBot(parsed, params.platform);
+  } catch (err) {
+    if (isAuthError(err)) throw err;
+    lastErr = err;
+    console.warn(`[streamSinglePlatformBot] fallback failed:`, (err as Error)?.message);
+  }
+
+  throw lastErr;
 }
 
 export async function generateBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
@@ -467,14 +802,24 @@ export async function streamBotCode(
     };
 
     const [mt5Result, mt4Result] = await Promise.all([
-      streamSinglePlatformBot(ai, { mode, config, idea, platform: "mt5", botName }, (n) => {
-        mt5Chars = n;
-        report();
-      }),
-      streamSinglePlatformBot(ai, { mode, config, idea, platform: "mt4", botName }, (n) => {
-        mt4Chars = n;
-        report();
-      }),
+      streamSinglePlatformBot(
+        ai,
+        { mode, config, idea, platform: "mt5", botName },
+        (n) => {
+          mt5Chars = n;
+          report();
+        },
+        (msg) => onEvent({ type: "status", message: msg })
+      ),
+      streamSinglePlatformBot(
+        ai,
+        { mode, config, idea, platform: "mt4", botName },
+        (n) => {
+          mt4Chars = n;
+          report();
+        },
+        (msg) => onEvent({ type: "status", message: msg })
+      ),
     ]);
 
     return mergeDualResults(mt5Result, mt4Result);
@@ -498,29 +843,37 @@ export async function streamBotCode(
         chars,
         message: `Writing ${targetPlatform.toUpperCase()} code... ${fmtKb(chars)}`,
       });
-    }
+    },
+    (msg) => onEvent({ type: "status", message: msg })
   );
 }
 
 export async function parseBotIdea(idea: string): Promise<Record<string, unknown>> {
   const ai = getGeminiClient();
-
-  const interaction = await ai.interactions.create({
-    model: MODEL_NAME,
-    system_instruction: `You convert a trader's plain-English forex/crypto/gold bot idea into structured visual builder parameters for a 4-step MT4/MT5 bot configurator.
+  const systemInstruction = `You convert a trader's plain-English forex/crypto/gold bot idea into structured visual builder parameters for a 4-step MT4/MT5 bot configurator.
 Use only the allowed enum IDs. Write clear human-readable "rule" descriptions (e.g., "Fast EMA crosses above Slow EMA (Buy) / below (Sell)") and exact parameter strings (e.g., "FastPeriod=9, SlowPeriod=21, Method=EMA, Applied=Close").
-If the user mentions no platform, default to "both". If no stop loss is mentioned, pick a sensible default like ATR 1.5x or fixed pips. Provide a brief 1-2 sentence explanation of how you mapped the idea.`,
-    input: `Trader idea:\n${idea.trim()}`,
-    store: false,
-    generation_config: { thinking_level: "minimal" },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: parseIdeaSchema,
-    },
-  });
+If the user mentions no platform, default to "both". If no stop loss is mentioned, pick a sensible default like ATR 1.5x or fixed pips. Provide a brief 1-2 sentence explanation of how you mapped the idea.`;
+  const input = `Trader idea:\n${idea.trim()}`;
 
-  return parseJsonResponse<Record<string, unknown>>(interaction.output_text);
+  const attempts = [PRIMARY_MODEL, FALLBACK_MODEL];
+  let lastErr: unknown;
+  for (const model of attempts) {
+    try {
+      return await createJsonInteraction<Record<string, unknown>>(ai, {
+        model,
+        systemInstruction,
+        input,
+        thinkingLevel: "minimal",
+        schema: parseIdeaSchema,
+        timeoutMs: 20000,
+      });
+    } catch (err) {
+      if (isAuthError(err)) throw err;
+      lastErr = err;
+      console.warn(`[parseBotIdea] ${model} failed:`, (err as Error)?.message);
+    }
+  }
+  throw lastErr;
 }
 
 async function refineSinglePlatformBot(
@@ -533,30 +886,39 @@ async function refineSinglePlatformBot(
   }
 ): Promise<GeneratedBotPayload> {
   const { botName, platform, code, instruction } = params;
-  const interaction = await ai.interactions.create({
-    model: MODEL_NAME,
-    system_instruction: `You are a senior ${platform.toUpperCase()} engineer updating an existing Expert Advisor.
-Apply the requested modification cleanly while preserving existing working logic, inputs, magic number filtering, normalization, and handle cleanup.
+  const systemInstruction = `You are a senior ${platform.toUpperCase()} engineer updating an existing Expert Advisor.
+Apply the requested modification cleanly while preserving existing working logic, inputs, magic number filtering, stop-level checks, volume/price normalization, and handle cleanup.
 Populate ${platform === "mt5" ? "mq5Code" : "mq4Code"} with the complete updated source and set ${platform === "mt5" ? "mq4Code" : "mq5Code"} to "".
-Keep code concise and summarize the exact changes made in strategySummary and keyRules.`,
-    input: `Bot Name: ${botName}
+Keep readable indentation and line breaks, and summarize the exact changes made in strategySummary and keyRules.`;
+  const input = `Bot Name: ${botName}
 Target Platform: ${platform.toUpperCase()}
 
 Requested Change:
 ${instruction}
 
 Existing ${platform.toUpperCase()} Code:
-${code}`,
-    store: false,
-    generation_config: { thinking_level: "minimal" },
-    response_format: {
-      type: "text",
-      mime_type: "application/json",
-      schema: generateBotSchema,
-    },
-  });
+${code}`;
 
-  return parseJsonResponse<GeneratedBotPayload>(interaction.output_text);
+  const attempts = [PRIMARY_MODEL, FALLBACK_MODEL];
+  let lastErr: unknown;
+  for (const model of attempts) {
+    try {
+      const parsed = await createJsonInteraction<GeneratedBotPayload>(ai, {
+        model,
+        systemInstruction,
+        input,
+        thinkingLevel: "low",
+        schema: generateBotSchema,
+        timeoutMs: 25000,
+      });
+      return sanitizeAndValidateBot(parsed, platform);
+    } catch (err) {
+      if (isAuthError(err)) throw err;
+      lastErr = err;
+      console.warn(`[refineSinglePlatformBot] ${model} failed:`, (err as Error)?.message);
+    }
+  }
+  throw lastErr;
 }
 
 export async function refineBotCode(body: Record<string, unknown>): Promise<GeneratedBotPayload> {
