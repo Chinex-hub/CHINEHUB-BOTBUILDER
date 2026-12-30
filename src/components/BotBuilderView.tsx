@@ -578,6 +578,271 @@ export function BotBuilderView({
             </div>
           </div>
         </div>
+
+        {/* Dedicated Basket Profit Management Section */}
+        <fieldset className="mt-7 border border-slate-300/90 rounded-md px-3 sm:px-6 pb-5 sm:pb-6 pt-3 max-w-2xl min-w-0 bg-slate-50/40">
+          <legend className="px-2 text-sm font-semibold text-[#2572B8]">
+            Basket Profit Management
+          </legend>
+
+          <div className="space-y-4">
+            {/* 1. Enable Basket Profit Management (ON/OFF Toggle) */}
+            <div className="flex items-center justify-between gap-4 pt-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <label
+                  htmlFor="basket-profit-enabled"
+                  className="text-sm font-semibold text-slate-800 cursor-pointer"
+                >
+                  Enable Basket Profit Management
+                </label>
+                <HelpTooltip
+                  title="Basket Profit Management"
+                  text="Monitors combined floating profit (including swaps and commissions where available) across all positions belonging to this EA and symbol, while preserving each trade's individual Stop Loss."
+                />
+              </div>
+              <button
+                id="basket-profit-enabled"
+                type="button"
+                role="switch"
+                aria-checked={Boolean(config.basketProfitEnabled)}
+                onClick={() => {
+                  const nextEnabled = !config.basketProfitEnabled;
+                  onChange({
+                    ...config,
+                    basketProfitEnabled: nextEnabled,
+                    basketProfitTargetType: config.basketProfitTargetType ?? "usd",
+                    basketProfitTarget:
+                      config.basketProfitTarget > 0
+                        ? config.basketProfitTarget
+                        : config.basketProfitTargetType === "percent"
+                          ? 1.0
+                          : 15,
+                    basketCloseAll:
+                      typeof config.basketCloseAll === "boolean" ? config.basketCloseAll : true,
+                    basketCloseOnOppositeMomentum: Boolean(config.basketCloseOnOppositeMomentum),
+                    basketCooldownSeconds:
+                      typeof config.basketCooldownSeconds === "number" &&
+                      Number.isFinite(config.basketCooldownSeconds)
+                        ? Math.max(0, Math.round(config.basketCooldownSeconds))
+                        : 60,
+                  });
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2572B8]/50 ${
+                  config.basketProfitEnabled ? "bg-[#1A8A3E]" : "bg-slate-300"
+                }`}
+              >
+                <span className="sr-only">Enable Basket Profit Management</span>
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                    config.basketProfitEnabled ? "translate-x-6" : "translate-x-1"
+                  }`}
+                />
+              </button>
+            </div>
+
+            {config.basketProfitEnabled && (
+              <div className="space-y-4 pt-2 border-t border-slate-200/80">
+                {/* 2. Profit Target Type */}
+                <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] items-center gap-2 sm:gap-4">
+                  <div className="flex items-center gap-1.5 sm:justify-end">
+                    <label
+                      htmlFor="basket-target-type"
+                      className="text-sm font-semibold text-slate-800"
+                    >
+                      Profit Target Type
+                    </label>
+                    <HelpTooltip
+                      title="Profit Target Type"
+                      text="Choose Fixed USD ($) for an exact profit amount in account currency, or Percentage (%) of your current account balance."
+                    />
+                  </div>
+                  <select
+                    id="basket-target-type"
+                    value={config.basketProfitTargetType === "percent" ? "percent" : "usd"}
+                    onChange={(e) => {
+                      const nextType = e.target.value === "percent" ? "percent" : "usd";
+                      const curVal = Number(config.basketProfitTarget) || 0;
+                      const nextTarget =
+                        nextType === "percent"
+                          ? curVal > 20 || curVal <= 0
+                            ? 1.0
+                            : curVal
+                          : curVal > 0 && curVal < 1
+                            ? 15
+                            : curVal || 15;
+                      onChange({
+                        ...config,
+                        basketProfitTargetType: nextType,
+                        basketProfitTarget: nextTarget,
+                      });
+                    }}
+                    className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30 focus:border-[#2572B8]"
+                  >
+                    <option value="usd">Fixed USD ($)</option>
+                    <option value="percent">Percentage (%)</option>
+                  </select>
+                </div>
+
+                {/* 3. Basket Profit Target */}
+                <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] items-center gap-2 sm:gap-4">
+                  <div className="flex items-center gap-1.5 sm:justify-end">
+                    <label
+                      htmlFor="basket-profit-target"
+                      className="text-sm font-semibold text-slate-800"
+                    >
+                      Basket Profit Target
+                    </label>
+                    <HelpTooltip
+                      title="Basket Profit Target"
+                      text="Combined floating net profit (including swaps and commissions where available) required to trigger basket closure."
+                    />
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      id="basket-profit-target"
+                      type="number"
+                      step={config.basketProfitTargetType === "percent" ? "0.1" : "0.5"}
+                      min="0.05"
+                      max={config.basketProfitTargetType === "percent" ? "100" : undefined}
+                      value={config.basketProfitTarget ?? 15}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        const isPct = config.basketProfitTargetType === "percent";
+                        const clamped = Number.isFinite(raw)
+                          ? Math.min(isPct ? 100 : 1000000, Math.max(0.05, raw))
+                          : isPct
+                            ? 1.0
+                            : 15;
+                        update("basketProfitTarget", clamped);
+                      }}
+                      aria-label="Basket Profit Target"
+                      className="w-32 h-10 px-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                    />
+                    <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                      {config.basketProfitTargetType === "percent"
+                        ? "% of account balance"
+                        : "USD (account currency)"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* 4. Close All Basket Positions (ON/OFF Toggle) */}
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <label
+                      htmlFor="basket-close-all"
+                      className="text-sm font-semibold text-slate-800 cursor-pointer"
+                    >
+                      Close All Basket Positions
+                    </label>
+                    <HelpTooltip
+                      title="Close All Basket Positions"
+                      text="When ON, closes every open EA position on this symbol together once the basket target is hit. When OFF on hedging accounts, closes only the highest-profit position and keeps individual Stop Loss on remaining trades. Netting accounts always close the combined symbol position."
+                    />
+                  </div>
+                  <button
+                    id="basket-close-all"
+                    type="button"
+                    role="switch"
+                    aria-checked={config.basketCloseAll !== false}
+                    onClick={() => update("basketCloseAll", config.basketCloseAll === false)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2572B8]/50 ${
+                      config.basketCloseAll !== false ? "bg-[#1A8A3E]" : "bg-slate-300"
+                    }`}
+                  >
+                    <span className="sr-only">Close All Basket Positions</span>
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        config.basketCloseAll !== false ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* 5. Close Basket on Opposite Momentum (ON/OFF Toggle) */}
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <label
+                      htmlFor="basket-close-opposite"
+                      className="text-sm font-semibold text-slate-800 cursor-pointer"
+                    >
+                      Close Basket on Opposite Momentum
+                    </label>
+                    <HelpTooltip
+                      title="Opposite Momentum Exit"
+                      text="Closes the active basket early if a completed candle confirms strong momentum or reversal against the open basket direction."
+                    />
+                  </div>
+                  <button
+                    id="basket-close-opposite"
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(config.basketCloseOnOppositeMomentum)}
+                    onClick={() =>
+                      update(
+                        "basketCloseOnOppositeMomentum",
+                        !config.basketCloseOnOppositeMomentum
+                      )
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2572B8]/50 ${
+                      config.basketCloseOnOppositeMomentum ? "bg-[#1A8A3E]" : "bg-slate-300"
+                    }`}
+                  >
+                    <span className="sr-only">Close Basket on Opposite Momentum</span>
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                        config.basketCloseOnOppositeMomentum ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {/* 6. Cooldown After Basket Closure */}
+                <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr] items-center gap-2 sm:gap-4">
+                  <div className="flex items-center gap-1.5 sm:justify-end">
+                    <label
+                      htmlFor="basket-cooldown-seconds"
+                      className="text-sm font-semibold text-slate-800"
+                    >
+                      Cooldown After Basket Closure
+                    </label>
+                    <HelpTooltip
+                      title="Post-Closure Cooldown"
+                      text="Blocks new trade entries for this many seconds after a basket finishes closing (0 = no cooldown). Also locks out duplicate entries while basket closure is still in progress."
+                    />
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      id="basket-cooldown-seconds"
+                      type="number"
+                      step="1"
+                      min="0"
+                      max="86400"
+                      value={config.basketCooldownSeconds ?? 60}
+                      onChange={(e) => {
+                        const raw = Number(e.target.value);
+                        const clamped = Number.isFinite(raw)
+                          ? Math.min(86400, Math.max(0, Math.round(raw)))
+                          : 0;
+                        update("basketCooldownSeconds", clamped);
+                      }}
+                      aria-label="Cooldown after basket closure in seconds"
+                      className="w-32 h-10 px-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#2572B8]/30"
+                    />
+                    <span className="text-xs font-medium text-slate-600 whitespace-nowrap">
+                      seconds
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-500 pt-1">
+                  Compatible with both hedging and netting accounts. Individual Stop Loss
+                  protection stays active, and new entries are locked during basket closure.
+                </p>
+              </div>
+            )}
+          </div>
+        </fieldset>
       </section>
 
       {/* Step 3: Entry & Exit Rules (Mirrors Screenshot 23) */}

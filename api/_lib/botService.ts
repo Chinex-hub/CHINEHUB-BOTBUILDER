@@ -298,6 +298,12 @@ const parseIdeaSchema = {
     takeProfitValue: { type: "number" },
     trailingType: { type: "string", enum: ["none", "fixed-pips", "step-trailing", "atr", "break-even"] },
     trailingValue: { type: "number" },
+    basketProfitEnabled: { type: "boolean" },
+    basketProfitTargetType: { type: "string", enum: ["usd", "percent"] },
+    basketProfitTarget: { type: "number" },
+    basketCloseAll: { type: "boolean" },
+    basketCloseOnOppositeMomentum: { type: "boolean" },
+    basketCooldownSeconds: { type: "integer" },
     authorizedOrders: { type: "string", enum: ["all", "buy", "sell"] },
     closeOnTrendChange: { type: "boolean" },
     tradingMode: { type: "string", enum: ["automatic", "manual"] },
@@ -416,6 +422,12 @@ const parseIdeaSchema = {
     "takeProfitValue",
     "trailingType",
     "trailingValue",
+    "basketProfitEnabled",
+    "basketProfitTargetType",
+    "basketProfitTarget",
+    "basketCloseAll",
+    "basketCloseOnOppositeMomentum",
+    "basketCooldownSeconds",
     "authorizedOrders",
     "closeOnTrendChange",
     "tradingMode",
@@ -480,6 +492,18 @@ Never use pseudocode, placeholders, or TODO comments, and ensure every brace and
 
 ${platformRules}
 - Implement every requested strategy mechanism honestly (Grid spacing, Martingale multiplier capped by MaxOrders, Recovery Zone hedging levels, Break-Even, ATR/Fixed Trailing Stop, Trading Hours/Days filter, Close on Trend Change, Push via SendNotification, Email via SendMail, Sound via PlaySound).
+- ALWAYS implement the dedicated Basket Profit Management system with these exact inputs:
+  * InpEnableBasketProfit (bool, default from basketProfitEnabled)
+  * InpBasketTargetType (int: 0=Fixed USD, 1=Percentage of Account Balance, default from basketProfitTargetType)
+  * InpBasketProfitTarget (double > 0, default from basketProfitTarget)
+  * InpBasketCloseAll (bool, default from basketCloseAll)
+  * InpBasketCloseOpposite (bool, default from basketCloseOnOppositeMomentum)
+  * InpBasketCooldownSeconds (int >= 0, default from basketCooldownSeconds)
+  Calculate combined floating net profit for all positions strictly belonging to this EA's magic number and symbol, including swaps AND commissions where available (MT5: POSITION_PROFIT + POSITION_SWAP + HistorySelectByPosition DEAL_COMMISSION/DEAL_FEE; MT4: OrderProfit() + OrderSwap() + OrderCommission()).
+  Detect MT5 account margin mode (ACCOUNT_MARGIN_MODE != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING = netting) and support both hedging and netting accounts safely.
+  When InpEnableBasketProfit is true and target is reached (USD directly or % of account balance), lock new entries with a global bool g_basketClosing flag until closure completes, close all qualifying positions if InpBasketCloseAll is true (or only the highest-profit position on hedging accounts when false; always close the netted position on netting accounts), then start a cooldown timer (TimeCurrent() + InpBasketCooldownSeconds) before allowing any new entry.
+  When InpBasketCloseOpposite is true and a completed candle confirms opposite momentum/reversal against open basket positions, trigger the same locked basket closure routine.
+  ALWAYS preserve individual Stop Loss protection on every position.
 - For scalping-m1: DO NOT enter on a simple MA crossover. Require EMA 20/50 alignment and slope, RSI 14 momentum range, ATR 14 min/max liquidity & spike guard, Support/Resistance proximity buffer, choppy market filter, spread filter, and completed candlestick pattern confirmation on closed bar 1.
 - For trendline-micro-scalping: Build valid descending (swing highs) and ascending (swing lows) trendlines, require a completed breakout candle close beyond the line, track a retest state machine waiting for price to return to the broken line, require FVG/rejection/demand-supply confirmation + completed confirmation candle close, and implement multi-factor reversal detection (liquidity sweep, false breakout, engulfing/pin bar, BOS/CHOCH, FVG reversal confirmation) requiring >= 2 confirmations (never a single candle).
 - Never promise guaranteed profits; include practical risk & Strategy Tester reminders in warnings.
@@ -505,7 +529,7 @@ ${JSON.stringify(config, null, 2)}
 
 ${idea && String(idea).trim() ? `Additional custom notes:\n${String(idea).trim()}` : ""}
 
-Implement EVERY entry signal (AND logic), trend filter, exit signal, SL/TP, trailing stop, strategy type, trading mode (manual = alerts only, no orders), alerts, trading hours, and trading days accurately.`;
+Implement EVERY entry signal (AND logic), trend filter, exit signal, SL/TP, trailing stop, full Basket Profit Management (InpEnableBasketProfit, InpBasketTargetType, InpBasketProfitTarget, InpBasketCloseAll, InpBasketCloseOpposite, InpBasketCooldownSeconds), strategy type, trading mode (manual = alerts only, no orders), alerts, trading hours, and trading days accurately.`;
 
   return { systemInstruction, userPrompt };
 }
@@ -776,6 +800,12 @@ interface NormalizedCommonCfg {
   takeProfitValue: number;
   trailingType: "none" | "fixed-pips" | "step-trailing" | "atr" | "break-even";
   trailingValue: number;
+  basketProfitEnabled: boolean;
+  basketProfitTargetType: "usd" | "percent";
+  basketProfitTarget: number;
+  basketCloseAll: boolean;
+  basketCloseOnOppositeMomentum: boolean;
+  basketCooldownSeconds: number;
   authorizedOrders: "all" | "buy" | "sell";
   tradingMode: "automatic" | "manual";
   mobileAlert: boolean;
@@ -856,6 +886,16 @@ function readCommonCfg(cfg: Record<string, unknown>, fallbackName: string): Norm
     takeProfitValue: Math.max(0.1, num(cfg.takeProfitValue, 2.0)),
     trailingType: trType,
     trailingValue: Math.max(0.5, num(cfg.trailingValue, 20)),
+    basketProfitEnabled: Boolean(cfg.basketProfitEnabled),
+    basketProfitTargetType: cfg.basketProfitTargetType === "percent" ? "percent" : "usd",
+    basketProfitTarget: (() => {
+      const isPct = cfg.basketProfitTargetType === "percent";
+      const raw = num(cfg.basketProfitTarget, isPct ? 1.0 : 15);
+      return Math.min(isPct ? 100 : 1000000, Math.max(0.05, raw));
+    })(),
+    basketCloseAll: cfg.basketCloseAll !== false,
+    basketCloseOnOppositeMomentum: Boolean(cfg.basketCloseOnOppositeMomentum),
+    basketCooldownSeconds: Math.min(86400, Math.max(0, Math.round(num(cfg.basketCooldownSeconds, 60)))),
     authorizedOrders: auth,
     tradingMode: cfg.tradingMode === "manual" ? "manual" : "automatic",
     mobileAlert: Boolean(cfg.mobileAlert),
@@ -920,6 +960,353 @@ function shouldUseDeterministicStrategy(body: Record<string, unknown>): boolean 
   return !hasEntry && !hasTrend && !hasExit && !extraIdea;
 }
 
+function renderBasketInputsMql5(c: NormalizedCommonCfg): string {
+  const targetTypeEnum = c.basketProfitTargetType === "percent" ? "1" : "0";
+  return `input group "=== Basket Profit Management ==="
+input bool   InpEnableBasketProfit       = ${c.basketProfitEnabled ? "true" : "false"}; // Enable Basket Profit Management
+input int    InpBasketTargetType         = ${targetTypeEnum}; // 0=Fixed USD, 1=Percentage (%)
+input double InpBasketProfitTarget       = ${c.basketProfitTarget}; // Target profit ($ or %)
+input bool   InpBasketCloseAll           = ${c.basketCloseAll ? "true" : "false"}; // true=Close all, false=Close best (hedging)
+input bool   InpBasketCloseOpposite      = ${c.basketCloseOnOppositeMomentum ? "true" : "false"}; // Close basket on opposite momentum
+input int    InpBasketCooldownSeconds    = ${c.basketCooldownSeconds}; // Cooldown seconds after basket closes`;
+}
+
+function renderBasketInputsMql4(c: NormalizedCommonCfg): string {
+  const targetTypeEnum = c.basketProfitTargetType === "percent" ? "1" : "0";
+  return `input bool   InpEnableBasketProfit       = ${c.basketProfitEnabled ? "true" : "false"}; // Enable Basket Profit Management
+input int    InpBasketTargetType         = ${targetTypeEnum}; // 0=Fixed USD, 1=Percentage (%)
+input double InpBasketProfitTarget       = ${c.basketProfitTarget}; // Target profit ($ or %)
+input bool   InpBasketCloseAll           = ${c.basketCloseAll ? "true" : "false"}; // true=Close all, false=Close best
+input bool   InpBasketCloseOpposite      = ${c.basketCloseOnOppositeMomentum ? "true" : "false"}; // Close basket on opposite momentum
+input int    InpBasketCooldownSeconds    = ${c.basketCooldownSeconds}; // Cooldown seconds after basket closes`;
+}
+
+function renderBasketHelpersMql5(): string {
+  return `double GetPositionCommission(ulong positionId)
+{
+   double comm = 0.0;
+   if(positionId == 0) return 0.0;
+   if(HistorySelectByPosition(positionId))
+   {
+      int deals = HistoryDealsTotal();
+      for(int d = 0; d < deals; d++)
+      {
+         ulong dealTicket = HistoryDealGetTicket(d);
+         if(dealTicket == 0) continue;
+         comm += HistoryDealGetDouble(dealTicket, DEAL_COMMISSION) + HistoryDealGetDouble(dealTicket, DEAL_FEE);
+      }
+   }
+   return comm;
+}
+
+double GetBasketTargetMoney()
+{
+   if(InpBasketProfitTarget <= 0.0) return 0.0;
+   if(InpBasketTargetType == 1)
+   {
+      double balance = AccountInfoDouble(ACCOUNT_BALANCE);
+      if(balance <= 0.0) return 0.0;
+      return balance * (InpBasketProfitTarget / 100.0);
+   }
+   return InpBasketProfitTarget;
+}
+
+bool IsBasketAccountNetting()
+{
+   ENUM_ACCOUNT_MARGIN_MODE mode = (ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   return (mode != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING);
+}
+
+bool IsBasketCooldownActive()
+{
+   if(g_basketClosing) return true;
+   if(InpBasketCooldownSeconds > 0 && g_basketCooldownUntil > 0 && TimeCurrent() < g_basketCooldownUntil)
+      return true;
+   return false;
+}
+
+void GetBasketStats(int &openCountOut, int &buyCountOut, int &sellCountOut, double &netProfitOut, ulong &bestTicketOut, double &bestProfitOut)
+{
+   openCountOut = 0;
+   buyCountOut = 0;
+   sellCountOut = 0;
+   netProfitOut = 0.0;
+   bestTicketOut = 0;
+   bestProfitOut = -1e18;
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+
+      long ptype = PositionGetInteger(POSITION_TYPE);
+      ulong posId = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
+      double netP = PositionGetDouble(POSITION_PROFIT) + PositionGetDouble(POSITION_SWAP) + GetPositionCommission(posId);
+
+      netProfitOut += netP;
+      openCountOut++;
+      if(ptype == POSITION_TYPE_BUY) buyCountOut++;
+      else if(ptype == POSITION_TYPE_SELL) sellCountOut++;
+
+      if(netP > bestProfitOut)
+      {
+         bestProfitOut = netP;
+         bestTicketOut = ticket;
+      }
+   }
+}
+
+bool CloseBasketPositions(string reason, double triggerProfit)
+{
+   if(!InpAutoTrade) return false;
+   g_basketClosing = true;
+   bool isNetting = IsBasketAccountNetting();
+   int closedCount = 0;
+   int remaining = 0;
+
+   if(isNetting)
+   {
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = PositionGetTicket(i);
+         if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+         if(trade.PositionClose(_Symbol))
+            closedCount++;
+         else
+         {
+            remaining++;
+            Print("Basket close (netting) failed err=", GetLastError());
+         }
+      }
+   }
+   else if(InpBasketCloseAll)
+   {
+      for(int i = PositionsTotal() - 1; i >= 0; i--)
+      {
+         ulong ticket = PositionGetTicket(i);
+         if(ticket == 0 || !PositionSelectByTicket(ticket)) continue;
+         if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+         if(PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+         if(trade.PositionClose(ticket))
+            closedCount++;
+         else
+         {
+            remaining++;
+            Print("Basket close failed ticket=", ticket, " err=", GetLastError());
+         }
+      }
+   }
+   else
+   {
+      int oc = 0, bc = 0, sc = 0;
+      double np = 0.0, bp = 0.0;
+      ulong bestTk = 0;
+      GetBasketStats(oc, bc, sc, np, bestTk, bp);
+      if(bestTk > 0)
+      {
+         if(trade.PositionClose(bestTk))
+            closedCount++;
+         else
+         {
+            remaining++;
+            Print("Single basket position close failed ticket=", bestTk, " err=", GetLastError());
+         }
+      }
+   }
+
+   if(remaining == 0)
+   {
+      g_basketClosing = false;
+      if(InpBasketCooldownSeconds > 0)
+         g_basketCooldownUntil = TimeCurrent() + (datetime)MathMax(0, InpBasketCooldownSeconds);
+      if(closedCount > 0)
+         EmitAlert(StringFormat("BASKET CLOSED (%s) %s | Closed=%d | Net=%.2f | Cooldown=%ds", reason, _Symbol, closedCount, triggerProfit, MathMax(0, InpBasketCooldownSeconds)));
+   }
+   return true;
+}
+
+bool ManageBasketProfit()
+{
+   if(!InpEnableBasketProfit || !InpAutoTrade) return false;
+   if(g_basketClosing)
+   {
+      int oc = 0, bc = 0, sc = 0;
+      double np = 0.0, bp = 0.0;
+      ulong bestTk = 0;
+      GetBasketStats(oc, bc, sc, np, bestTk, bp);
+      if(oc == 0)
+      {
+         g_basketClosing = false;
+         if(InpBasketCooldownSeconds > 0)
+            g_basketCooldownUntil = TimeCurrent() + (datetime)MathMax(0, InpBasketCooldownSeconds);
+         return true;
+      }
+      return CloseBasketPositions("RetryFinish", np);
+   }
+
+   double targetMoney = GetBasketTargetMoney();
+   if(targetMoney <= 0.0) return false;
+
+   int openCount = 0, buyCount = 0, sellCount = 0;
+   double netProfit = 0.0, bestProfit = 0.0;
+   ulong bestTicket = 0;
+   GetBasketStats(openCount, buyCount, sellCount, netProfit, bestTicket, bestProfit);
+
+   if(openCount > 0 && netProfit >= targetMoney)
+   {
+      string label = (InpBasketTargetType == 1) ? StringFormat("Target %.2f%%", InpBasketProfitTarget) : StringFormat("Target %.2f", targetMoney);
+      return CloseBasketPositions(label, netProfit);
+   }
+   return false;
+}`;
+}
+
+function renderBasketHelpersMql4(): string {
+  return `double GetBasketTargetMoney()
+{
+   if(InpBasketProfitTarget <= 0.0) return 0.0;
+   if(InpBasketTargetType == 1)
+   {
+      double balance = AccountBalance();
+      if(balance <= 0.0) return 0.0;
+      return balance * (InpBasketProfitTarget / 100.0);
+   }
+   return InpBasketProfitTarget;
+}
+
+bool IsBasketCooldownActive()
+{
+   if(g_basketClosing) return true;
+   if(InpBasketCooldownSeconds > 0 && g_basketCooldownUntil > 0 && TimeCurrent() < g_basketCooldownUntil)
+      return true;
+   return false;
+}
+
+void GetBasketStats(int &openCountOut, int &buyCountOut, int &sellCountOut, double &netProfitOut, int &bestTicketOut, double &bestProfitOut)
+{
+   openCountOut = 0;
+   buyCountOut = 0;
+   sellCountOut = 0;
+   netProfitOut = 0.0;
+   bestTicketOut = -1;
+   bestProfitOut = -1e18;
+
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      if(!OrderSelect(i, SELECT_BY_POS, MODE_TRADES)) continue;
+      if(OrderSymbol() != Symbol() || OrderMagicNumber() != InpMagicNumber) continue;
+      int otype = OrderType();
+      if(otype != OP_BUY && otype != OP_SELL) continue;
+
+      double netP = OrderProfit() + OrderSwap() + OrderCommission();
+      netProfitOut += netP;
+      openCountOut++;
+      if(otype == OP_BUY) buyCountOut++;
+      else if(otype == OP_SELL) sellCountOut++;
+
+      if(netP > bestProfitOut)
+      {
+         bestProfitOut = netP;
+         bestTicketOut = OrderTicket();
+      }
+   }
+}
+
+bool CloseBasketPositions(string reason, double triggerProfit)
+{
+   if(!InpAutoTrade) return false;
+   g_basketClosing = true;
+   int closedCount = 0;
+   int remaining = 0;
+
+   if(InpBasketCloseAll)
+   {
+      for(int i = OrdersTotal() - 1; i >= 0; i--)
+      {
+         if(!OrderSelect(i, SELECT_BY_POS, MODE_TRADES)) continue;
+         if(OrderSymbol() != Symbol() || OrderMagicNumber() != InpMagicNumber) continue;
+         int otype = OrderType();
+         if(otype != OP_BUY && otype != OP_SELL) continue;
+         RefreshRates();
+         double closePrice = (otype == OP_BUY) ? Bid : Ask;
+         if(OrderClose(OrderTicket(), OrderLots(), closePrice, InpSlippagePoints, clrGold))
+            closedCount++;
+         else
+         {
+            remaining++;
+            Print("Basket close failed ticket=", OrderTicket(), " err=", GetLastError());
+         }
+      }
+   }
+   else
+   {
+      int oc = 0, bc = 0, sc = 0, bestTk = -1;
+      double np = 0.0, bp = 0.0;
+      GetBasketStats(oc, bc, sc, np, bestTk, bp);
+      if(bestTk > 0 && OrderSelect(bestTk, SELECT_BY_TICKET))
+      {
+         int otype = OrderType();
+         RefreshRates();
+         double closePrice = (otype == OP_BUY) ? Bid : Ask;
+         if(OrderClose(bestTk, OrderLots(), closePrice, InpSlippagePoints, clrGold))
+            closedCount++;
+         else
+         {
+            remaining++;
+            Print("Single basket close failed ticket=", bestTk, " err=", GetLastError());
+         }
+      }
+   }
+
+   if(remaining == 0)
+   {
+      g_basketClosing = false;
+      if(InpBasketCooldownSeconds > 0)
+         g_basketCooldownUntil = TimeCurrent() + (datetime)MathMax(0, InpBasketCooldownSeconds);
+      if(closedCount > 0)
+         EmitAlert(StringFormat("BASKET CLOSED (%s) %s | Closed=%d | Net=%.2f | Cooldown=%ds", reason, Symbol(), closedCount, triggerProfit, MathMax(0, InpBasketCooldownSeconds)));
+   }
+   return true;
+}
+
+bool ManageBasketProfit()
+{
+   if(!InpEnableBasketProfit || !InpAutoTrade) return false;
+   if(g_basketClosing)
+   {
+      int oc = 0, bc = 0, sc = 0, bestTk = -1;
+      double np = 0.0, bp = 0.0;
+      GetBasketStats(oc, bc, sc, np, bestTk, bp);
+      if(oc == 0)
+      {
+         g_basketClosing = false;
+         if(InpBasketCooldownSeconds > 0)
+            g_basketCooldownUntil = TimeCurrent() + (datetime)MathMax(0, InpBasketCooldownSeconds);
+         return true;
+      }
+      return CloseBasketPositions("RetryFinish", np);
+   }
+
+   double targetMoney = GetBasketTargetMoney();
+   if(targetMoney <= 0.0) return false;
+
+   int openCount = 0, buyCount = 0, sellCount = 0, bestTicket = -1;
+   double netProfit = 0.0, bestProfit = 0.0;
+   GetBasketStats(openCount, buyCount, sellCount, netProfit, bestTicket, bestProfit);
+
+   if(openCount > 0 && netProfit >= targetMoney)
+   {
+      string label = (InpBasketTargetType == 1) ? StringFormat("Target %.2f%%", InpBasketProfitTarget) : StringFormat("Target %.2f", targetMoney);
+      return CloseBasketPositions(label, netProfit);
+   }
+   return false;
+}`;
+}
+
 function buildScalpingMql5(c: NormalizedCommonCfg, s: Record<string, unknown>): string {
   const tf = s.timeframe === "M5" ? "PERIOD_M5" : "PERIOD_M1";
   const emaFast = Math.max(5, Math.round(Number(s.emaFastPeriod) || 20));
@@ -975,6 +1362,8 @@ input double InpTPValue                  = ${c.takeProfitValue};
 input int    InpTrailMode                = ${mqlTrailModeEnum(c.trailingType)}; // 0=None,1=Pips,2=Step,3=ATR,4=BreakEven
 input double InpTrailValue               = ${c.trailingValue};
 
+${renderBasketInputsMql5(c)}
+
 input group "=== Scalping Strategy Settings ==="
 input int    InpEmaFastPeriod            = ${emaFast};
 input int    InpEmaSlowPeriod            = ${emaSlow};
@@ -1010,6 +1399,8 @@ int g_hEmaSlow = INVALID_HANDLE;
 int g_hRsi     = INVALID_HANDLE;
 int g_hAtr     = INVALID_HANDLE;
 datetime g_lastBarTime = 0;
+bool     g_basketClosing = false;
+datetime g_basketCooldownUntil = 0;
 
 double PipSize()
 {
@@ -1346,6 +1737,8 @@ void ManageTrailingStops(double atrVal)
    }
 }
 
+${renderBasketHelpersMql5()}
+
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagicNumber);
@@ -1364,6 +1757,8 @@ int OnInit()
       return(INIT_FAILED);
    }
    g_lastBarTime = 0;
+   g_basketClosing = false;
+   g_basketCooldownUntil = 0;
    return(INIT_SUCCEEDED);
 }
 
@@ -1377,6 +1772,8 @@ void OnDeinit(const int reason)
 
 void OnTick()
 {
+   if(ManageBasketProfit()) return;
+
    int totalBars = iBars(_Symbol, InpTimeframe);
    int minRequired = MathMax(InpEmaSlowPeriod, InpSRLookbackBars) + 10;
    if(totalBars < minRequired) return;
@@ -1436,9 +1833,22 @@ void OnTick()
    bool buySignal  = (bullTrend && bullMom && buyRoom && HasBullishCandleConfirmation(totalBars));
    bool sellSignal = (bearTrend && bearMom && sellRoom && HasBearishCandleConfirmation(totalBars));
 
+   if(InpEnableBasketProfit && InpBasketCloseOpposite && InpAutoTrade)
+   {
+      int bOpen = 0, bBuy = 0, bSell = 0;
+      double bNet = 0.0, bBestP = 0.0;
+      ulong bBestTk = 0;
+      GetBasketStats(bOpen, bBuy, bSell, bNet, bBestTk, bBestP);
+      bool oppBear = (sellSignal || (bearTrend && bearMom && HasBearishCandleConfirmation(totalBars)));
+      bool oppBull = (buySignal || (bullTrend && bullMom && HasBullishCandleConfirmation(totalBars)));
+      if(bBuy > 0 && oppBear) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+      if(bSell > 0 && oppBull) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+   }
+
    if(buySignal && (InpTPMode == 4)) ClosePositionsByType(POSITION_TYPE_SELL);
    if(sellSignal && (InpTPMode == 4)) ClosePositionsByType(POSITION_TYPE_BUY);
 
+   if(IsBasketCooldownActive()) return;
    if(CountOpenPositions(0) >= InpMaxOpenOrders) return;
 
    if(buySignal && (InpTradeDirection == 0 || InpTradeDirection == 1))
@@ -1517,6 +1927,8 @@ input double InpTPValue              = ${c.takeProfitValue};
 input int    InpTrailMode            = ${mqlTrailModeEnum(c.trailingType)}; // 0=None,1=Pips,2=Step,3=ATR,4=BreakEven
 input double InpTrailValue           = ${c.trailingValue};
 
+${renderBasketInputsMql4(c)}
+
 input int    InpEmaFastPeriod        = ${emaFast};
 input int    InpEmaSlowPeriod        = ${emaSlow};
 input int    InpRsiPeriod            = ${rsiPeriod};
@@ -1546,6 +1958,8 @@ input bool   InpEmailAlert           = ${c.emailAlert ? "true" : "false"};
 input bool   InpSoundAlert           = ${c.soundAlert ? "true" : "false"};
 
 datetime g_lastBarTime = 0;
+bool     g_basketClosing = false;
+datetime g_basketCooldownUntil = 0;
 
 double PipSize()
 {
@@ -1813,14 +2227,20 @@ void ManageTrailingStops(double atrVal)
    }
 }
 
+${renderBasketHelpersMql4()}
+
 int OnInit()
 {
    g_lastBarTime = 0;
+   g_basketClosing = false;
+   g_basketCooldownUntil = 0;
    return(INIT_SUCCEEDED);
 }
 
 void OnTick()
 {
+   if(ManageBasketProfit()) return;
+
    int totalBars = iBars(Symbol(), InpTimeframe);
    if(totalBars < MathMax(InpEmaSlowPeriod, InpSRLookbackBars) + 10) return;
 
@@ -1865,9 +2285,21 @@ void OnTick()
    bool buySignal  = (bullTrend && bullMom && buyRoom && HasCandleConfirm(true, totalBars));
    bool sellSignal = (bearTrend && bearMom && sellRoom && HasCandleConfirm(false, totalBars));
 
+   if(InpEnableBasketProfit && InpBasketCloseOpposite && InpAutoTrade)
+   {
+      int bOpen = 0, bBuy = 0, bSell = 0, bBestTk = -1;
+      double bNet = 0.0, bBestP = 0.0;
+      GetBasketStats(bOpen, bBuy, bSell, bNet, bBestTk, bBestP);
+      bool oppBear = (sellSignal || (bearTrend && bearMom && HasCandleConfirm(false, totalBars)));
+      bool oppBull = (buySignal || (bullTrend && bullMom && HasCandleConfirm(true, totalBars)));
+      if(bBuy > 0 && oppBear) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+      if(bSell > 0 && oppBull) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+   }
+
    if(buySignal && InpTPMode == 4) CloseOrdersByType(OP_SELL);
    if(sellSignal && InpTPMode == 4) CloseOrdersByType(OP_BUY);
 
+   if(IsBasketCooldownActive()) return;
    if(CountOpenOrders(0) >= InpMaxOpenOrders) return;
 
    if(buySignal && (InpTradeDirection == 0 || InpTradeDirection == 1))
@@ -1961,6 +2393,8 @@ input double InpTPValue                    = ${c.takeProfitValue};
 input int    InpTrailMode                  = ${mqlTrailModeEnum(c.trailingType)}; // 0=None,1=Pips,2=Step,3=ATR,4=BreakEven
 input double InpTrailValue                 = ${c.trailingValue};
 
+${renderBasketInputsMql5(c)}
+
 input group "=== Trendline Breakout & Retest ==="
 input int    InpSwingLookbackBars          = ${lookback};
 input int    InpSwingPivotStrength         = ${pivot};
@@ -1999,6 +2433,8 @@ int g_hAtr = INVALID_HANDLE;
 int g_hHtfEmaFast = INVALID_HANDLE;
 int g_hHtfEmaSlow = INVALID_HANDLE;
 datetime g_lastBarTime = 0;
+bool     g_basketClosing = false;
+datetime g_basketCooldownUntil = 0;
 
 // Retest state machine (persists across closed bars)
 bool     g_buyWaitRetest  = false;
@@ -2486,6 +2922,9 @@ void ManageTrailingStops(double atrVal)
 
 void ExecuteSignal(bool isBuy, string reason, double atrVal, int totalBars)
 {
+   if(g_basketClosing || (InpBasketCooldownSeconds > 0 && g_basketCooldownUntil > 0 && TimeCurrent() < g_basketCooldownUntil))
+      return;
+
    if(InpTPMode == 4)
       ClosePositionsByType(isBuy ? POSITION_TYPE_SELL : POSITION_TYPE_BUY);
 
@@ -2508,6 +2947,8 @@ void ExecuteSignal(bool isBuy, string reason, double atrVal, int totalBars)
       Print("Order failed err=", GetLastError());
 }
 
+${renderBasketHelpersMql5()}
+
 int OnInit()
 {
    trade.SetExpertMagicNumber(InpMagicNumber);
@@ -2524,6 +2965,8 @@ int OnInit()
       if(g_hHtfEmaFast == INVALID_HANDLE || g_hHtfEmaSlow == INVALID_HANDLE) return(INIT_FAILED);
    }
    g_lastBarTime = 0;
+   g_basketClosing = false;
+   g_basketCooldownUntil = 0;
    return(INIT_SUCCEEDED);
 }
 
@@ -2536,6 +2979,8 @@ void OnDeinit(const int reason)
 
 void OnTick()
 {
+   if(ManageBasketProfit()) return;
+
    int totalBars = iBars(_Symbol, InpTimeframe);
    if(totalBars < InpSwingLookbackBars + InpSwingPivotStrength + 10) return;
 
@@ -2638,6 +3083,18 @@ void OnTick()
    int bullRevScore = EvaluateReversalConfluence(true, highs, lows, totalBars);
    int bearRevScore = EvaluateReversalConfluence(false, highs, lows, totalBars);
 
+   if(InpEnableBasketProfit && InpBasketCloseOpposite && InpAutoTrade)
+   {
+      int bOpen = 0, bBuy = 0, bSell = 0;
+      double bNet = 0.0, bBestP = 0.0;
+      ulong bBestTk = 0;
+      GetBasketStats(bOpen, bBuy, bSell, bNet, bBestTk, bBestP);
+      if(bBuy > 0 && bearRevScore >= requiredConf && bearRevScore > bullRevScore) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+      if(bSell > 0 && bullRevScore >= requiredConf && bullRevScore > bearRevScore) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+   }
+
+   if(IsBasketCooldownActive()) return;
+
    if(bullRevScore >= requiredConf && bullRevScore > bearRevScore && CheckHtfBias(true))
       ExecuteSignal(true, "Reversal_" + IntegerToString(bullRevScore) + "c", atrVal, totalBars);
    else if(bearRevScore >= requiredConf && bearRevScore > bullRevScore && CheckHtfBias(false))
@@ -2694,6 +3151,8 @@ input double InpTPValue                  = ${c.takeProfitValue};
 input int    InpTrailMode                = ${mqlTrailModeEnum(c.trailingType)}; // 0=None,1=Pips,2=Step,3=ATR,4=BreakEven
 input double InpTrailValue               = ${c.trailingValue};
 
+${renderBasketInputsMql4(c)}
+
 input int    InpSwingLookbackBars        = ${lookback};
 input int    InpSwingPivotStrength       = ${pivot};
 input int    InpMinTrendlineTouches      = ${minTouches};
@@ -2724,6 +3183,8 @@ input bool   InpEmailAlert               = ${c.emailAlert ? "true" : "false"};
 input bool   InpSoundAlert               = ${c.soundAlert ? "true" : "false"};
 
 datetime g_lastBarTime = 0;
+bool     g_basketClosing = false;
+datetime g_basketCooldownUntil = 0;
 
 bool   g_buyWaitRetest = false;
 double g_buyAnchorPrice = 0.0, g_buySlope = 0.0;
@@ -3007,6 +3468,8 @@ void ComputeStopAndTarget(bool isBuy, double entry, double atrVal, int totalBars
 
 void ExecuteSignal(bool isBuy, string reason, double atrVal, int totalBars)
 {
+   if(g_basketClosing || (InpBasketCooldownSeconds > 0 && g_basketCooldownUntil > 0 && TimeCurrent() < g_basketCooldownUntil))
+      return;
    if(InpTPMode == 4) CloseOrdersByType(isBuy ? OP_SELL : OP_BUY);
    if(CountOpenOrders() >= InpMaxOpenOrders) return;
    if((isBuy && InpTradeDirection == 2) || (!isBuy && InpTradeDirection == 1)) return;
@@ -3025,10 +3488,14 @@ void ExecuteSignal(bool isBuy, string reason, double atrVal, int totalBars)
    }
 }
 
-int OnInit() { g_lastBarTime = 0; return(INIT_SUCCEEDED); }
+${renderBasketHelpersMql4()}
+
+int OnInit() { g_lastBarTime = 0; g_basketClosing = false; g_basketCooldownUntil = 0; return(INIT_SUCCEEDED); }
 
 void OnTick()
 {
+   if(ManageBasketProfit()) return;
+
    int totalBars = iBars(Symbol(), InpTimeframe);
    if(totalBars < InpSwingLookbackBars + InpSwingPivotStrength + 10) return;
    double atrVal = iATR(Symbol(), InpTimeframe, 14, 1);
@@ -3087,6 +3554,18 @@ void OnTick()
    int reqConf = (int)MathMax(2, InpRevMinConfluence);
    int bScore = ReversalScore(true, hiP, loP, totalBars);
    int sScore = ReversalScore(false, hiP, loP, totalBars);
+
+   if(InpEnableBasketProfit && InpBasketCloseOpposite && InpAutoTrade)
+   {
+      int bOpen = 0, bBuy = 0, bSell = 0, bBestTk = -1;
+      double bNet = 0.0, bBestP = 0.0;
+      GetBasketStats(bOpen, bBuy, bSell, bNet, bBestTk, bBestP);
+      if(bBuy > 0 && sScore >= reqConf && sScore > bScore) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+      if(bSell > 0 && bScore >= reqConf && bScore > sScore) { CloseBasketPositions("OppositeMomentum", bNet); return; }
+   }
+
+   if(IsBasketCooldownActive()) return;
+
    if(bScore >= reqConf && bScore > sScore && CheckHtfBias(true))
       ExecuteSignal(true, "Rev_" + IntegerToString(bScore) + "c", atrVal, totalBars);
    else if(sScore >= reqConf && sScore > bScore && CheckHtfBias(false))
@@ -3138,6 +3617,8 @@ function generateDeterministicBuiltinBot(body: Record<string, unknown>): Generat
         { name: "InpSRLookbackBars / InpSRBufferPoints", description: "Support/Resistance lookback window and entry proximity buffer." },
         { name: "InpEnableChopFilter / InpRequireCandleConfirm", description: "Choppy market filter and completed candle pattern requirement." },
         { name: "InpMaxSpreadPoints", description: "Spread cap in broker points." },
+        { name: "InpEnableBasketProfit / InpBasketTargetType / InpBasketProfitTarget", description: "Enable Basket Profit Management with Fixed USD ($) or Percentage (%) target of account balance (incl. swap & commission)." },
+        { name: "InpBasketCloseAll / InpBasketCloseOpposite / InpBasketCooldownSeconds", description: "Close all basket positions (or best leg on hedging), close on opposite momentum, and cooldown timer after closure." },
       ],
       warnings: [
         "M1 scalping is sensitive to broker spreads, commissions, and execution slippage. Verify results on real tick data before using live capital.",
@@ -3170,6 +3651,8 @@ function generateDeterministicBuiltinBot(body: Record<string, unknown>): Generat
       { name: "InpRequireFvgOrDemandSupply / InpFvgMinGapPoints", description: "FVG, rejection, or demand/supply confirmation requirement on retest." },
       { name: "InpEnableReversalDetection / InpRevMinConfluence", description: "Multi-factor reversal detection requiring at least 2 confirmations." },
       { name: "InpMaxSpreadPoints", description: "Spread filter in broker points." },
+      { name: "InpEnableBasketProfit / InpBasketTargetType / InpBasketProfitTarget", description: "Enable Basket Profit Management with Fixed USD ($) or Percentage (%) target of account balance (incl. swap & commission)." },
+      { name: "InpBasketCloseAll / InpBasketCloseOpposite / InpBasketCooldownSeconds", description: "Close all basket positions (or best leg on hedging), close on opposite momentum, and cooldown timer after closure." },
     ],
     warnings: [
       "Price-action trendline and FVG parameters depend heavily on symbol volatility and broker tick feed.",
@@ -3290,6 +3773,7 @@ export async function parseBotIdea(idea: string): Promise<Record<string, unknown
   const ai = getGeminiClient();
   const systemInstruction = `You convert a trader's plain-English forex/crypto/gold bot idea into structured visual builder parameters for a 4-step MT4/MT5 bot configurator.
 Use only the allowed enum IDs. Write clear human-readable "rule" descriptions (e.g., "Fast EMA crosses above Slow EMA (Buy) / below (Sell)") and exact parameter strings (e.g., "FastPeriod=9, SlowPeriod=21, Method=EMA, Applied=Close").
+If the trader mentions a basket profit / combined profit target (e.g. "close all orders at $15" or "2% basket profit"), set basketProfitEnabled to true, basketProfitTargetType to "percent" or "usd", basketProfitTarget to that number, basketCloseAll to true (unless they request closing partial/best leg), basketCloseOnOppositeMomentum if mentioned, and basketCooldownSeconds if mentioned (default 60). Otherwise set basketProfitEnabled to false, basketProfitTargetType to "usd", basketProfitTarget to 15, basketCloseAll to true, basketCloseOnOppositeMomentum to false, and basketCooldownSeconds to 60.
 If the user mentions no platform, default to "both". If no stop loss is mentioned, pick a sensible default like ATR 1.5x or fixed pips. Provide a brief 1-2 sentence explanation of how you mapped the idea.`;
   const input = `Trader idea:\n${idea.trim()}`;
 

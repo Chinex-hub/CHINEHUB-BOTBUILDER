@@ -112,6 +112,12 @@ export interface BotConfig {
   takeProfitValue: number;
   trailingType: TrailingType;
   trailingValue: number;
+  basketProfitEnabled: boolean;
+  basketProfitTargetType: "usd" | "percent";
+  basketProfitTarget: number;
+  basketCloseAll: boolean;
+  basketCloseOnOppositeMomentum: boolean;
+  basketCooldownSeconds: number;
   // Step 3: Entry & Exit Rules
   authorizedOrders: AuthorizedOrders;
   entrySignals: SignalRule[];

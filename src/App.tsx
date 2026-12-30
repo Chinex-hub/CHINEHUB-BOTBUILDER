@@ -422,6 +422,22 @@ export default function App() {
         takeProfitValue: Number(data.takeProfitValue) || 2.0,
         trailingType: data.trailingType || "none",
         trailingValue: Number(data.trailingValue) || 20,
+        basketProfitEnabled: Boolean(data.basketProfitEnabled),
+        basketProfitTargetType: data.basketProfitTargetType === "percent" ? "percent" : "usd",
+        basketProfitTarget:
+          Number(data.basketProfitTarget) > 0
+            ? Number(data.basketProfitTarget)
+            : DEFAULT_BOT_CONFIG.basketProfitTarget,
+        basketCloseAll:
+          typeof data.basketCloseAll === "boolean"
+            ? data.basketCloseAll
+            : DEFAULT_BOT_CONFIG.basketCloseAll,
+        basketCloseOnOppositeMomentum: Boolean(data.basketCloseOnOppositeMomentum),
+        basketCooldownSeconds:
+          typeof data.basketCooldownSeconds === "number" &&
+          Number.isFinite(data.basketCooldownSeconds)
+            ? Math.max(0, Math.round(data.basketCooldownSeconds))
+            : DEFAULT_BOT_CONFIG.basketCooldownSeconds,
         authorizedOrders: data.authorizedOrders || "all",
         closeOnTrendChange: Boolean(data.closeOnTrendChange),
         tradingMode: data.tradingMode || "automatic",
@@ -491,7 +507,27 @@ export default function App() {
   function handleEditSavedBot(bot: SavedBotRecord) {
     setEditingBotId(bot.id);
     if (bot.config) {
-      setConfig(bot.config);
+      setConfig({
+        ...DEFAULT_BOT_CONFIG,
+        ...bot.config,
+        basketProfitEnabled: Boolean(bot.config.basketProfitEnabled),
+        basketProfitTargetType:
+          bot.config.basketProfitTargetType === "percent" ? "percent" : "usd",
+        basketProfitTarget:
+          Number(bot.config.basketProfitTarget) > 0
+            ? Number(bot.config.basketProfitTarget)
+            : DEFAULT_BOT_CONFIG.basketProfitTarget,
+        basketCloseAll:
+          typeof bot.config.basketCloseAll === "boolean"
+            ? bot.config.basketCloseAll
+            : DEFAULT_BOT_CONFIG.basketCloseAll,
+        basketCloseOnOppositeMomentum: Boolean(bot.config.basketCloseOnOppositeMomentum),
+        basketCooldownSeconds:
+          typeof bot.config.basketCooldownSeconds === "number" &&
+          Number.isFinite(bot.config.basketCooldownSeconds)
+            ? Math.max(0, Math.round(bot.config.basketCooldownSeconds))
+            : DEFAULT_BOT_CONFIG.basketCooldownSeconds,
+      });
       handleNavigate("builder");
       showNotice(`Editing "${sanitizeFileName(bot.result.botName || bot.name)}" in the builder.`);
       return;
